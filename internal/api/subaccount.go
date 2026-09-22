@@ -1,0 +1,354 @@
+// Sub Account — signature v2 계열이고 host 에 path prefix 가 없어 서명은 공통 클라이언트 그대로다.
+//
+// 응답 봉투는 이 repo 에서 네 번째 형태다. 성공 응답이 래퍼 없이 페이로드 그대로 오고
+// (목록은 `{ page, totalPages, items, isLast }`, Access Key 조회는 배열), 실패는
+// `{ errorCode, message }` 다. 변이 계열만 `{ success, id?, message? }` 를 주는데 개요
+// §응답 상태 코드가 HTTP 200 에 실패를 실을 수 있다고 명시하므로 success 를 따로 검사한다.
+//
+// 공식 스펙: https://api.ncloud-docs.com/docs/management-subaccount
+// External Access API 는 host 가 다르다(`externalaccess.apigw.ntruss.com`) — 여기 범위 밖.
+
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const (
+	subAccountHost    = "https://subaccount.apigw.ntruss.com"
+	subAccountTimeout = 20 * time.Second
+)
+
+type SubAccount struct {
+	c    *Client
+	host string
+}
+
+func NewSubAccount(c *Client) *SubAccount {
+	return &SubAccount{c: c, host: subAccountHost}
+}
+
+func (s *SubAccount) call(ctx context.Context, method, path string, body any) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, subAccountTimeout)
+	defer cancel()
+
+	r, err := s.c.Request(ctx, s.host, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	m, isObj := r.JSON.(map[string]any)
+
+	// 실패는 { errorCode, message } 로 온다. 4xx 원문 text 보다 구체적이라 HTTP 검사보다 먼저 본다.
+	if isObj {
+		if code, has := m["errorCode"]; has {
+			return nil, &APIError{Raw: strings.TrimSpace(AsStr(code) + " " + Str(m, "message"))}
+		}
+	}
+	if !r.OK || r.JSON == nil {
+		return nil, &HTTPError{Status: r.Status, Text: r.Text}
+	}
+	// 상태코드만 보면 삭제 실패가 성공 메시지가 된다.
+	if isObj {
+		if ok, isBool := m["success"].(bool); isBool && !ok {
+			msg := Str(m, "message")
+			if msg == "" {
+				msg = compact(m)
+			}
+			return nil, &APIError{Raw: msg}
+		}
+	}
+	return r.JSON, nil
+}
+
+func (s *SubAccount) callObj(ctx context.Context, method, path string, body any) (map[string]any, error) {
+	v, err := s.call(ctx, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("응답이 객체가 아니다: %s", truncate(AsStr(v), 200))
+	}
+	return m, nil
+}
+
+// listAll 은 목록 계열 공통 페이지네이션이다. page 는 **0-base** 다 — Secret Manager 의
+// pageNo 는 1-base 라 복사해 오면 첫 페이지를 두 번 읽는다. 서비스마다 다르다.
+func (s *SubAccount) listAll(ctx context.Context, path, query string) ([]map[string]any, error) {
+	if query != "" {
+		query += "&"
+	}
+	out := []map[string]any{}
+	for page := 0; ; page++ {
+		d, err := s.callObj(ctx, "GET", fmt.Sprintf("%s?%spage=%d&size=100", path, query, page), nil)
+		if err != nil {
+			return nil, err
+		}
+		batch := Objs(d, "items")
+		out = append(out, batch...)
+
+		// isLast 가 안 오는 응답 변형에서 무한 루프가 되지 않게, 마지막 판정을 보수적으로 한다.
+		last := true
+		if v, ok := d["isLast"].(bool); ok {
+			last = v
+		}
+		if len(batch) == 0 || last {
+			return out, nil
+		}
+	}
+}
+
+func accountPath(id, suffix string) string {
+	return "/api/v1/sub-accounts/" + encodeURIComponent(id) + suffix
+}
+
+func rolePath(id, suffix string) string {
+	return "/api/v1/roles/" + encodeURIComponent(id) + suffix
+}
+
+// NormalizeRoleType — 문서가 역할 타입 오입력을 400 으로 거부하므로 API 왕복 전에 로컬에서
+// 걸러낸다. SSO 역할은 Ncloud Single Sign-On 서비스에서만 만들 수 있어 여기 없다.
+func NormalizeRoleType(s string) (string, error) {
+	switch strings.ToLower(s) {
+	case "server":
+		return "Server", nil
+	case "account":
+		return "Account", nil
+	case "service":
+		return "Service", nil
+	}
+	return "", fmt.Errorf("role type 은 Server|Account|Service 중 하나여야 한다: '%s'", s)
+}
+
+// subAccountId·groupId·policyId 는 전부 UUID 형식이다. loginId 도 hex 와 '-' 만으로 지을 수는
+// 있어 문자열 공간이 이론상 겹치지만, UUID 꼴이면 아이디로 읽는다 — 그런 loginId 는 목록에서
+// 아이디를 얻어 쓰면 된다.
+
+func (s *SubAccount) ResolveAccountID(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		return "", errors.New("loginId 또는 subAccountId 가 필요하다")
+	}
+	if LooksLikeUUID(ref) {
+		return ref, nil
+	}
+	// searchWord 검색은 부분 일치라 정확 일치로 다시 거른다. loginId 는 중복 생성이 안 되므로
+	// 매치는 0 또는 1개다.
+	items, err := s.listAll(ctx, "/api/v1/sub-accounts", "searchColumn=loginId&searchWord="+encodeURIComponent(ref))
+	if err != nil {
+		return "", err
+	}
+	m, err := PickOne(ref, items, RefSpec{
+		Kind: "sub account", Hint: "'ncp subaccount list' 로 확인",
+		NameKey: "loginId", First: true,
+	})
+	if err != nil {
+		return "", err
+	}
+	return Str(m, "subAccountId"), nil
+}
+
+func (s *SubAccount) ResolveRoleID(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		return "", errors.New("role 이름 또는 roleNo 가 필요하다")
+	}
+	if LooksLikeUUID(ref) {
+		return ref, nil
+	}
+	// 역할 이름은 중복 생성이 안 되므로(중복 시 9011) 매치는 0 또는 1개다.
+	items, err := s.listAll(ctx, "/api/v1/roles", "searchColumn=roleName&searchWord="+encodeURIComponent(ref))
+	if err != nil {
+		return "", err
+	}
+	m, err := PickOne(ref, items, RefSpec{
+		Kind: "role", Hint: "'ncp subaccount roles' 로 확인",
+		NameKey: "roleName", First: true,
+	})
+	if err != nil {
+		return "", err
+	}
+	return Str(m, "roleNo"), nil
+}
+
+func (s *SubAccount) ResolvePolicyID(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		return "", errors.New("policy 이름 또는 policyId 가 필요하다")
+	}
+	if LooksLikeUUID(ref) {
+		return ref, nil
+	}
+	items, err := s.listAll(ctx, "/api/v1/policies", "searchColumn=policyName&searchWord="+encodeURIComponent(ref))
+	if err != nil {
+		return "", err
+	}
+	// 관리형과 사용자 정의 정책의 이름이 겹치면 어느 권한을 줬는지 모르는 채로 성공한다.
+	m, err := PickOne(ref, items, RefSpec{
+		Kind: "policy", Hint: fmt.Sprintf("'ncp subaccount policies %s' 로 확인", ref),
+		NameKey: "policyName", IDKey: "policyId", IDLabel: "policyId",
+		Detail: func(m map[string]any) string { return "[" + Str(m, "policyType") + "]" },
+	})
+	if err != nil {
+		return "", err
+	}
+	return Str(m, "policyId"), nil
+}
+
+func (s *SubAccount) ResolvePolicyIDs(ctx context.Context, refs []string) ([]string, error) {
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		id, err := s.ResolvePolicyID(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func (s *SubAccount) Accounts(ctx context.Context) ([]map[string]any, error) {
+	return s.listAll(ctx, "/api/v1/sub-accounts", "")
+}
+
+func (s *SubAccount) Account(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", accountPath(id, ""), nil)
+}
+
+func (s *SubAccount) CreateAccount(ctx context.Context, loginID, name, memo string) (map[string]any, error) {
+	// 콘솔 없는 API 전용 계정. needPasswordGenerate=true 로 조건부 필수인 password 를 피한다 —
+	// 콘솔 접근이 없어 생성된 비밀번호는 쓸 데가 없으므로 응답의 generatedPassword 도 쓰지 않는다.
+	return s.callObj(ctx, "POST", "/api/v1/sub-accounts", subAccountCreateBody{
+		LoginID:              loginID,
+		Name:                 name,
+		CanAPIGatewayAccess:  true,
+		CanConsoleAccess:     false,
+		NeedPasswordGenerate: true,
+		NeedPasswordReset:    false,
+		Memo:                 memo,
+	})
+}
+
+func (s *SubAccount) DeleteAccount(ctx context.Context, id string) error {
+	_, err := s.call(ctx, "DELETE", accountPath(id, ""), nil)
+	return err
+}
+
+func (s *SubAccount) Keys(ctx context.Context, id string) ([]map[string]any, error) {
+	v, err := s.call(ctx, "GET", accountPath(id, "/access-keys"), nil)
+	if err != nil {
+		return nil, err
+	}
+	return AsObjs(v), nil
+}
+
+func (s *SubAccount) CreateKey(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "POST", accountPath(id, "/access-keys"), nil)
+}
+
+func (s *SubAccount) SetKeyState(ctx context.Context, id, accessKey string, active bool) error {
+	_, err := s.call(ctx, "PUT", accountPath(id, "/access-keys"),
+		accessKeyStateBody{AccessKey: accessKey, Active: active})
+	return err
+}
+
+func (s *SubAccount) DeleteKey(ctx context.Context, id, accessKey string) error {
+	_, err := s.call(ctx, "DELETE", accountPath(id, "/access-keys"), accessKeyBody{AccessKey: accessKey})
+	return err
+}
+
+// 정책 할당/해제는 계정·역할 모두 `{ policyIdList }` 바디에 메서드만 다르다. API 가 배열을
+// 받으므로 커맨드도 여러 정책을 한 번에 받는다.
+func (s *SubAccount) SetAccountPolicies(ctx context.Context, id string, policyIDs []string, attach bool) error {
+	return s.setPolicies(ctx, accountPath(id, "/policies"), policyIDs, attach)
+}
+
+func (s *SubAccount) SetRolePolicies(ctx context.Context, id string, policyIDs []string, attach bool) error {
+	return s.setPolicies(ctx, rolePath(id, "/policies"), policyIDs, attach)
+}
+
+func (s *SubAccount) setPolicies(ctx context.Context, path string, policyIDs []string, attach bool) error {
+	method := "DELETE"
+	if attach {
+		method = "POST"
+	}
+	_, err := s.call(ctx, method, path, policyListBody{PolicyIDList: policyIDs})
+	return err
+}
+
+func (s *SubAccount) Roles(ctx context.Context, searchWord string) ([]map[string]any, error) {
+	q := ""
+	if searchWord != "" {
+		q = "searchColumn=roleName&searchWord=" + encodeURIComponent(searchWord)
+	}
+	return s.listAll(ctx, "/api/v1/roles", q)
+}
+
+func (s *SubAccount) Role(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", rolePath(id, ""), nil)
+}
+
+func (s *SubAccount) CreateRole(ctx context.Context, name, roleType, desc string) (map[string]any, error) {
+	body := roleCreateBody{RoleName: name, RoleType: roleType, DescCont: desc}
+	// sessionExpirationSec 은 Account 타입만 필수이고 다른 타입은 거부된다(에러 9002).
+	// 허용값 600|1800|3600|10800 중 콘솔 기본에 해당하는 3600 을 쓴다.
+	if roleType == "Account" {
+		body.SessionExpirationSec = 3600
+	}
+	return s.callObj(ctx, "POST", "/api/v1/roles", body)
+}
+
+func (s *SubAccount) DeleteRole(ctx context.Context, id string) error {
+	_, err := s.call(ctx, "DELETE", rolePath(id, ""), nil)
+	return err
+}
+
+// SetRoleState 는 상태를 **쿼리** active 로 보낸다 (suspendrole §요청 쿼리 파라미터).
+// 바디로 보내면 쿼리가 비어 필수 파라미터 누락이 된다.
+func (s *SubAccount) SetRoleState(ctx context.Context, id string, active bool) error {
+	_, err := s.call(ctx, "PUT", rolePath(id, fmt.Sprintf("/enable?active=%t", active)), nil)
+	return err
+}
+
+func (s *SubAccount) Groups(ctx context.Context) ([]map[string]any, error) {
+	return s.listAll(ctx, "/api/v1/groups", "")
+}
+
+func (s *SubAccount) Policies(ctx context.Context, searchWord string) ([]map[string]any, error) {
+	q := ""
+	if searchWord != "" {
+		q = "searchColumn=policyName&searchWord=" + encodeURIComponent(searchWord)
+	}
+	return s.listAll(ctx, "/api/v1/policies", q)
+}
+
+type subAccountCreateBody struct {
+	LoginID              string `json:"loginId"`
+	Name                 string `json:"name"`
+	CanAPIGatewayAccess  bool   `json:"canAPIGatewayAccess"`
+	CanConsoleAccess     bool   `json:"canConsoleAccess"`
+	NeedPasswordGenerate bool   `json:"needPasswordGenerate"`
+	NeedPasswordReset    bool   `json:"needPasswordReset"`
+	Memo                 string `json:"memo,omitempty"`
+}
+
+type accessKeyStateBody struct {
+	AccessKey string `json:"accessKey"`
+	Active    bool   `json:"active"`
+}
+
+type accessKeyBody struct {
+	AccessKey string `json:"accessKey"`
+}
+
+type policyListBody struct {
+	PolicyIDList []string `json:"policyIdList"`
+}
+
+type roleCreateBody struct {
+	RoleName             string `json:"roleName"`
+	RoleType             string `json:"roleType"`
+	SessionExpirationSec int    `json:"sessionExpirationSec,omitempty"`
+	DescCont             string `json:"descCont,omitempty"`
+}

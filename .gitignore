@@ -1,0 +1,34 @@
+# Build output
+/ncp
+dist/
+build/
+out/
+
+# Logs
+logs/
+*.log
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+*.swp
+*.swo
+.vscode/*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test & Coverage
+coverage/
+*.out
+
+# Cache
+.cache/
+
+# Agent local settings
+.claude

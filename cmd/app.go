@@ -1,0 +1,93 @@
+package cmd
+
+import (
+	"errors"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"ncp-cli/internal/api"
+	"ncp-cli/internal/config"
+	"ncp-cli/internal/output"
+)
+
+// App 은 커맨드들이 공유하는 상태 한 벌이다. package-level 변수를 두지 않기 위해 커맨드
+// 생성 시 주입한다.
+type App struct {
+	JSON bool
+
+	cfg    *config.Config
+	client *api.Client
+	region string
+}
+
+// connect 는 자격증명을 요구한다. root 의 PersistentPreRunE 가 leaf 커맨드에서만 부르므로
+// 키 없이도 usage 와 라우팅 오류가 뜬다.
+func (a *App) connect() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	accessKey, err := cfg.Require("NCLOUD_ACCESS_KEY")
+	if err != nil {
+		return err
+	}
+	secretKey, err := cfg.Require("NCLOUD_SECRET_KEY")
+	if err != nil {
+		return err
+	}
+	client, err := api.NewClient(accessKey, secretKey)
+	if err != nil {
+		return err
+	}
+	a.cfg, a.client, a.region = cfg, client, cfg.Get("NCP_REGION", "KR")
+	return nil
+}
+
+func (a *App) emit(c *cobra.Command, data any, render func(io.Writer)) error {
+	return output.Emit(c.OutOrStdout(), a.JSON, data, render)
+}
+
+// arg 는 없는 위치를 빈 문자열로 준다.
+func arg(args []string, i int) string {
+	if i < len(args) {
+		return args[i]
+	}
+	return ""
+}
+
+// 값 인자를 '-' 로 받으면 stdin 에서 읽는다. argv 로 넘긴 값은 셸 히스토리와 같은 호스트의
+// `ps` 출력에 남으므로, 시크릿 값을 받는 커맨드는 이 경로를 권한다.
+func valueOrStdin(c *cobra.Command, v string) (string, error) {
+	if v != "-" {
+		return v, nil
+	}
+	return readStdin(c.InOrStdin())
+}
+
+func readStdin(r io.Reader) (string, error) {
+	// TTY 면 입력이 오지 않는다. 사람에게는 멈춘 프롬프트, 에이전트에게는 원인이 안 보이는
+	// 타임아웃이 되므로 기다리지 않고 끊는다.
+	//
+	// 판정 기준은 character device 라 `- < /dev/null` 도 걸린다. 빈 시크릿이 조용히 기록되는 쪽이
+	// 나쁘므로 거부를 택했다. ioctl 기반 판정은 x/sys 의존이 필요해 이 규모에 맞지 않는다.
+	if f, ok := r.(*os.File); ok {
+		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+			return "", errors.New("stdin 이 터미널이다 — '-' 는 파이프나 리다이렉트로 값을 받는다")
+		}
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return "", err
+	}
+	// `echo v | ncp ...` 의 끝 개행은 값의 일부가 아니다. 개행이 섞인 시크릿은 저장까지
+	// 성공하고 쓰는 쪽의 인증 실패로만 드러난다. 중간 개행은 값의 일부라 건드리지 않고,
+	// 끝 개행도 하나만 벗긴다.
+	s := string(b)
+	if rest, ok := strings.CutSuffix(s, "\n"); ok {
+		s = strings.TrimSuffix(rest, "\r")
+	}
+	return s, nil
+}

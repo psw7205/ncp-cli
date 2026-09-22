@@ -1,0 +1,113 @@
+package api
+
+import "testing"
+
+// VPC 계열의 봉투는 `{action}Response` 래퍼다. 커맨드가 스펙의 URI·쿼리를 만들어내고
+// 이 래퍼를 언랩하는지 고정한다.
+
+var testVPC = map[string]any{
+	"vpcNo": "1234", "vpcName": "main", "ipv4CidrBlock": "10.0.0.0/16",
+	"vpcStatus": map[string]any{"code": "RUN"},
+}
+
+var testSubnet = map[string]any{
+	"subnetNo": "5678", "subnetName": "pub", "zoneCode": "KR-1", "subnet": "10.0.1.0/24",
+	"subnetType": map[string]any{"code": "PUBLIC"},
+	"usageType":  map[string]any{"code": "GEN"},
+}
+
+func vpcListStub(vpcs ...map[string]any) stub {
+	return ok(map[string]any{"getVpcListResponse": map[string]any{"totalRows": len(vpcs), "vpcList": vpcs}})
+}
+
+func subnetListStub(subnets ...map[string]any) stub {
+	return ok(map[string]any{"getSubnetListResponse": map[string]any{"totalRows": len(subnets), "subnetList": subnets}})
+}
+
+func TestVPCListWithSubnets(t *testing.T) {
+	h := newHarness(t, vpcListStub(testVPC), subnetListStub(testSubnet))
+
+	got, err := h.vpc().ListWithSubnets(t.Context(), "KR")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// responseFormatType=json 은 실질 필수다 — 빠지면 XML 이 와서 파싱이 실패한다.
+	h.wantTails(
+		"GET /vpc/v2/getVpcList?regionCode=KR&responseFormatType=json",
+		"GET /vpc/v2/getSubnetList?regionCode=KR&responseFormatType=json&vpcNo=1234",
+	)
+	if len(got) != 1 || Str(got[0], "vpcNo") != "1234" {
+		t.Fatalf("got %v", got)
+	}
+	// 사람 출력은 들여쓰기로 붙이지만, 그 관계가 JSON 에서는 중첩이어야 한다.
+	subs := AsObjs(got[0]["subnetList"])
+	if len(subs) != 1 || Str(subs[0], "subnetNo") != "5678" {
+		t.Fatalf("subnetList %v", got[0]["subnetList"])
+	}
+}
+
+// 빈 결과는 안내 문구가 아니라 빈 배열이어야 한다 — nil 이면 --json 이 null 을 낸다.
+func TestVPCListEmptyIsSlice(t *testing.T) {
+	h := newHarness(t, vpcListStub())
+
+	got, err := h.vpc().ListWithSubnets(t.Context(), "KR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("got %#v, want 빈 슬라이스", got)
+	}
+}
+
+// 서명과 URL 이 같은 문자열에서 나오므로 인코딩 누락은 401 이 아니라 엉뚱한 쿼리가 된다.
+func TestVPCListEncodesRegionCode(t *testing.T) {
+	h := newHarness(t, vpcListStub())
+
+	if _, err := h.vpc().ListWithSubnets(t.Context(), "KR&x=1"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpc/v2/getVpcList?regionCode=KR%26x%3D1&responseFormatType=json")
+}
+
+func TestVPCRejectsErrorInBody(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{
+		"error": map[string]any{"errorCode": "200", "message": "Authentication Failed"},
+	}))
+
+	_, err := h.vpc().ListWithSubnets(t.Context(), "KR")
+	wantErr(t, err, "API error — 200 / Authentication Failed")
+}
+
+// 검사 순서를 고정한다 — HTTP 검사가 먼저면 이 케이스가 'HTTP 401 — <원문>' 으로 뭉개진다.
+func TestVPCPrefersBodyErrorOver4xx(t *testing.T) {
+	h := newHarness(t, rawStub(401, `{"error":{"errorCode":"200","message":"Authentication Failed"}}`))
+
+	_, err := h.vpc().ListWithSubnets(t.Context(), "KR")
+	wantErr(t, err, "API error — 200 / Authentication Failed")
+}
+
+// responseFormatType 이 빠지면 XML 이 온다. JSON 이 아닌 본문은 HTTP 에러로 떨어져야 한다.
+func TestVPCNonJSONBody(t *testing.T) {
+	h := newHarness(t, rawStub(200, `<?xml version="1.0"?><getVpcListResponse/>`))
+
+	_, err := h.vpc().ListWithSubnets(t.Context(), "KR")
+	wantErr(t, err, "HTTP 200 — <?xml")
+}
+
+// subnetList 가 없는 응답도 null 이 아니라 빈 배열이어야 한다 — --json 의 계약이다.
+func TestVPCMissingSubnetListIsEmptyArray(t *testing.T) {
+	h := newHarness(t, vpcListStub(testVPC), ok(map[string]any{}))
+
+	got, err := h.vpc().ListWithSubnets(t.Context(), "KR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs, ok := got[0]["subnetList"].([]any)
+	if !ok || subs == nil {
+		t.Fatalf("subnetList = %#v", got[0]["subnetList"])
+	}
+	if len(subs) != 0 {
+		t.Fatalf("subnetList = %v", subs)
+	}
+}

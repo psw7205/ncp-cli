@@ -1,0 +1,569 @@
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+// 사람용 출력은 CI·스크립트가 읽을 수 있는 표면이라 함부로 바꾸지 않는다. 렌더러를 HTTP 와
+// 분리해 두었으므로 fixture 로 직접 고정한다.
+
+// obj 는 fixture 를 응답과 같은 형태로 만든다 — 숫자가 json.Number 여야 큰 정수가 보존된다.
+func obj(t *testing.T, src string) map[string]any {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(src))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func render(f func(w *bytes.Buffer)) []string {
+	var buf bytes.Buffer
+	f(&buf)
+	s := strings.TrimSuffix(buf.String(), "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func wantLines(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("줄 수 %d, 기대 %d\n  got:  %#v\n  want: %#v", len(got), len(want), got, want)
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("줄 %d:\n  got  %q\n  want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestRenderVPCList(t *testing.T) {
+	v := obj(t, `{"vpcNo":"1234","vpcName":"main","ipv4CidrBlock":"10.0.0.0/16",
+		"vpcStatus":{"code":"RUN"},
+		"subnetList":[{"subnetNo":"5678","subnetName":"pub","zoneCode":"KR-1","subnet":"10.0.1.0/24",
+		"subnetType":{"code":"PUBLIC"},"usageType":{"code":"GEN"}}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderVPCList(w, []map[string]any{v}, "KR") }),
+		"VPC vpcNo=1234 main 10.0.0.0/16 (RUN)",
+		"  subnetNo=5678 pub zone=KR-1 10.0.1.0/24 PUBLIC/GEN",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderVPCList(w, nil, "KR") }),
+		"(region KR 에 VPC 없음)")
+}
+
+func TestRenderNKSList(t *testing.T) {
+	c := obj(t, `{"uuid":"u1","name":"prod","status":"RUNNING","k8sVersion":"1.32.3",
+		"nodeCount":3,"hypervisorCode":"KVM","zoneCode":"KR-1"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSList(w, []map[string]any{c}, "KR") }),
+		"prod [RUNNING] k8s=1.32.3 nodes=3 KVM KR-1 uuid=u1")
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSList(w, nil, "SGN") }),
+		"(region SGN 에 클러스터 없음)")
+}
+
+// 스펙 코드는 하이퍼바이저에 따라 다른 필드로 온다 — KVM 은 serverSpecCode, XEN 은 productCode.
+func TestRenderNKSNodePoolsSpecField(t *testing.T) {
+	kvm := obj(t, `{"name":"pool-1","status":"RUN","k8sVersion":"1.32.3","nodeCount":3,
+		"serverSpecCode":"s2-g3","storageSize":100,"zoneCode":"KR-1","instanceNo":1,
+		"autoscale":{"enabled":true,"min":1,"max":5},
+		"labels":[{"key":"role","value":"web"}],"taints":[{"key":"k","value":"v","effect":"NoSchedule"}]}`)
+	xen := obj(t, `{"name":"pool-2","status":"RUN","productCode":"SVR.VSVR.STAND","storageSize":50,"instanceNo":2}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSNodePools(w, []map[string]any{kvm, xen}) }),
+		"pool-1 [RUN] k8s=1.32.3 nodes=3 spec=s2-g3 storage=100GB zone=KR-1 autoscale=1..5 instanceNo=1",
+		"  label role=web",
+		"  taint k=v:NoSchedule",
+		"pool-2 [RUN] k8s= nodes=- spec=SVR.VSVR.STAND storage=50GB zone=- autoscale=off instanceNo=2",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSNodePools(w, nil) }), "(노드풀 없음)")
+}
+
+func TestRenderNKSNodes(t *testing.T) {
+	withPub := obj(t, `{"name":"n1","statusCode":"RUN","k8sStatus":"Ready","privateIp":"10.0.1.6",
+		"publicIp":"1.2.3.4","nodePoolName":"pool-1","serverSpec":"s2-g3","id":11}`)
+	noPub := obj(t, `{"name":"n2","statusCode":"RUN","k8sStatus":"Ready","privateIp":"10.0.1.7",
+		"nodePoolName":"pool-1","serverSpec":"s2-g3","id":12}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSNodes(w, []map[string]any{withPub, noPub}) }),
+		"n1 [RUN/Ready] 10.0.1.6 pub=1.2.3.4 pool=pool-1 s2-g3 id=11",
+		"n2 [RUN/Ready] 10.0.1.7 pool=pool-1 s2-g3 id=12",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSNodes(w, nil) }), "(워커 노드 없음)")
+}
+
+func TestRenderNKSVersions(t *testing.T) {
+	v := obj(t, `{"value":"1.32.3-nks.1","label":"1.32.3"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSVersions(w, []map[string]any{v}) }),
+		"1.32.3-nks.1      1.32.3")
+}
+
+// Unix ms → ISO. toISOString 은 소수 세 자리를 항상 찍는다.
+func TestTSISO(t *testing.T) {
+	m := obj(t, `{"registerDate":1753065580243,"zero":0,"str":"1753065580243","nul":null}`)
+	if got := tsISO(m, "registerDate"); got != "2025-07-21T02:39:40.243Z" {
+		t.Errorf("registerDate = %q", got)
+	}
+	if got := tsISO(m, "str"); got != "2025-07-21T02:39:40.243Z" {
+		t.Errorf("str = %q", got)
+	}
+	for _, path := range []string{"zero", "nul", "missing"} {
+		if got := tsISO(m, path); got != "-" {
+			t.Errorf("%s = %q, want -", path, got)
+		}
+	}
+}
+
+func TestRenderSecretList(t *testing.T) {
+	s := obj(t, `{"secretName":"db-cred","secretStatus":"ENABLE","secretType":"BASIC",
+		"region":"KR","registerDate":1753065580243,"secretId":"abc"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretList(w, []map[string]any{s}) }),
+		"db-cred [ENABLE] BASIC region=KR created=2025-07-21T02:39:40.243Z secretId=abc")
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretList(w, nil) }), "(시크릿 없음)")
+}
+
+func TestRenderSecret(t *testing.T) {
+	d := obj(t, `{"secretName":"db-cred","secretId":"abc","secretStatus":"REVOKE","secretType":"BASIC",
+		"region":"KR","memo":"","registerDate":1753065580243,"updateDate":1753167096831,
+		"expectedDestroyDate":1753267096831,"autoRotationYN":"Y","autoRotationPeriod":30,
+		"nextRotationDate":1753367096831,"rotationPhase":null,
+		"trigger":{"id":"t1","name":"rotate-fn"},
+		"protectionKey":{"type":"DEFAULT","kmsBoundaryType":"ISOLATED"}}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecret(w, d) }),
+		"name          db-cred",
+		"secretId      abc",
+		"status        REVOKE",
+		"type          BASIC",
+		"region        KR",
+		"memo          -",
+		"created       2025-07-21T02:39:40.243Z",
+		"updated       2025-07-22T06:51:36.831Z",
+		"destroy at    2025-07-23T10:38:16.831Z",
+		"autoRotation  Y (30일)",
+		"next rotation 2025-07-24T14:24:56.831Z",
+		"rotationPhase -",
+		"trigger       rotate-fn (t1)",
+		// kmsKeyName 은 USER_MANAGED_KEY 일 때만 온다 — DEFAULT 에서 빈 칸을 남기지 않는다
+		"protectionKey DEFAULT boundary=ISOLATED",
+	)
+}
+
+// 삭제 예정이 아니면 destroy at 줄이 없고, 자동 교체가 꺼지면 next rotation 도 없다.
+func TestRenderSecretOmitsConditionalRows(t *testing.T) {
+	d := obj(t, `{"secretName":"db-cred","autoRotationYN":"N"}`)
+	got := strings.Join(render(func(w *bytes.Buffer) { renderSecret(w, d) }), "\n")
+	for _, absent := range []string{"destroy at", "next rotation", "trigger", "protectionKey"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("%q 줄이 있다:\n%s", absent, got)
+		}
+	}
+	if !strings.Contains(got, "autoRotation  N") {
+		t.Errorf("autoRotation 줄:\n%s", got)
+	}
+}
+
+func TestRenderEdgeList(t *testing.T) {
+	e := obj(t, `{"edgeName":"cdn","statusType":"RUNNING","serviceRegionType":"KOREA","id":1001,
+		"profileName":"prof","domainName":"cdn.example.com",
+		"originalCopyDomain":"bucket.kr.object.ncloudstorage.com"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeList(w, []map[string]any{e}, "") }),
+		"cdn [RUNNING] KOREA id=1001 profile=prof",
+		"  cdn.example.com ← bucket.kr.object.ncloudstorage.com",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeList(w, nil, "") }), "(엣지 없음)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeList(w, nil, "prof") }), "(profile prof 에 엣지 없음)")
+}
+
+// 조회 응답이 tokenKey 를 평문으로 준다. 출력 경로 어디로든 새면 셸 히스토리와 로그에 남는다.
+func TestRenderEdgeHidesTokenKey(t *testing.T) {
+	const dummy = "aabbccddeeff00112233445566778899"
+	d := obj(t, `{"edgeName":"cdn","profileId":501,
+		"originalCopyConfig":{"originalCopyLocation":{"type":"OBJECT_STORAGE","region":"KR","bucketName":"b"}},
+		"cachingConfig":{"cacheKeyIgnoreQueryString":{"type":"ALL_IGNORED"},
+		"edgeAuth":{"enabled":true,"type":"SIGNED_URL","tokenName":"token","tokenKey":"`+dummy+`"}}}`)
+
+	got := strings.Join(render(func(w *bytes.Buffer) { renderEdge(w, d) }), "\n")
+	if strings.Contains(got, dummy) {
+		t.Fatalf("tokenKey 가 노출됐다:\n%s", got)
+	}
+	// 켜짐 여부와 토큰 이름은 보여야 한다 — 노출을 막느라 쓸모까지 없애지 않는다
+	for _, want := range []string{"edgeAuth        SIGNED_URL token=token", "origin          OBJECT_STORAGE b (KR)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("빠진 줄 %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRenderEdgeDisabledAuthAndNoAccessControl(t *testing.T) {
+	d := obj(t, `{"edgeName":"cdn","cachingConfig":{"edgeAuth":{"enabled":false}}}`)
+	got := strings.Join(render(func(w *bytes.Buffer) { renderEdge(w, d) }), "\n")
+	for _, want := range []string{"edgeAuth        disabled", "accessControl   없음", "logging         꺼짐"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("빠진 줄 %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRenderPurgeStatusTargetFields(t *testing.T) {
+	dir := obj(t, `{"status":"SUCCESS","purgeType":"DIRECTORY","serviceDomain":"d",
+		"requestDateTime":"2026-08-12T00:00:00","targetDirectory":"/img/","purgeRequestSource":"API"}`)
+	files := obj(t, `{"status":"RUNNING","purgeType":"PATTERN","serviceDomain":"d",
+		"requestDateTime":"2026-08-12T00:00:00","targetFileList":["/a.png","/b.png"],"purgeRequestSource":"API"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderPurgeStatus(w, dir) }),
+		"status      SUCCESS", "type        DIRECTORY", "domain      d",
+		"requested   2026-08-12T00:00:00", "target      /img/", "source      API")
+
+	got := strings.Join(render(func(w *bytes.Buffer) { renderPurgeStatus(w, files) }), "\n")
+	if !strings.Contains(got, "target      /a.png, /b.png") {
+		t.Errorf("targetFileList:\n%s", got)
+	}
+}
+
+func TestRenderAccountList(t *testing.T) {
+	a := obj(t, `{"loginId":"deploy-bot","active":true,"name":"배포봇","canAPIGatewayAccess":true,
+		"canConsoleAccess":false,"createTime":"2026-08-21T00:00:00Z","subAccountId":"id1"}`)
+	both := obj(t, `{"loginId":"admin","active":false,"name":"관리자","canAPIGatewayAccess":true,
+		"canConsoleAccess":true,"createTime":"2026-08-21T00:00:00Z","subAccountId":"id2"}`)
+	none := obj(t, `{"loginId":"nobody","active":true,"name":"x","createTime":"t","subAccountId":"id3"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderAccountList(w, []map[string]any{a, both, none}) }),
+		"deploy-bot [active] 배포봇 access=api created=2026-08-21T00:00:00Z id=id1",
+		"admin [inactive] 관리자 access=console+api created=2026-08-21T00:00:00Z id=id2",
+		"nobody [active] x access=- created=t id=id3",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderAccountList(w, nil) }), "(서브 계정 없음)")
+}
+
+func TestRenderKeysAndGroupsAndPolicies(t *testing.T) {
+	k := obj(t, `{"accessKey":"ncp_iam_X","active":true,"createTime":"2026-08-21T00:00:00Z"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderKeys(w, []map[string]any{k}) }),
+		"ncp_iam_X [active] created=2026-08-21T00:00:00Z")
+	wantLines(t, render(func(w *bytes.Buffer) { renderKeys(w, nil) }), "(Access Key 없음)")
+
+	g := obj(t, `{"groupName":"devs","groupId":"g1"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderGroups(w, []map[string]any{g}) }), "devs id=g1")
+	wantLines(t, render(func(w *bytes.Buffer) { renderGroups(w, nil) }), "(그룹 없음)")
+
+	p := obj(t, `{"policyName":"NCP_VPC_VIEWER","policyType":"SYSTEM_MANAGED","policyId":"p1","policyDesc":"읽기"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPolicies(w, []map[string]any{p}, "") }),
+		"NCP_VPC_VIEWER [SYSTEM_MANAGED] id=p1", "  읽기")
+	wantLines(t, render(func(w *bytes.Buffer) { renderPolicies(w, nil, "") }), "(정책 없음)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderPolicies(w, nil, "vpc") }), "(정책 'vpc' 검색 결과 없음)")
+}
+
+func TestRenderRoles(t *testing.T) {
+	r := obj(t, `{"roleName":"svc-role","roleType":"Service","active":true,
+		"createTime":"2026-08-21T00:00:00Z","lastUseTime":null,"roleNo":"r1"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderRoles(w, []map[string]any{r}, "") }),
+		"svc-role [Service] active created=2026-08-21T00:00:00Z lastUse=- id=r1")
+	wantLines(t, render(func(w *bytes.Buffer) { renderRoles(w, nil, "") }), "(역할 없음)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderRoles(w, nil, "deploy") }), "(역할 'deploy' 검색 결과 없음)")
+}
+
+// ── edge sign ────────────────────────────────────────────────────────────────
+
+func edgeWithAuth(t *testing.T, auth string) map[string]any {
+	return obj(t, `{"edgeName":"cdn","distributionConfig":{"serviceDomain":{"domainName":"cdn.example.com"}},
+		"cachingConfig":{"edgeAuth":`+auth+`}}`)
+}
+
+var signNow = time.Unix(1700000000, 0)
+
+func TestPlanEdgeSignUsesEdgeTokenName(t *testing.T) {
+	d := edgeWithAuth(t, `{"enabled":true,"type":"SIGNED_URL","tokenName":"mytoken"}`)
+
+	res, warnings, err := planEdgeSign(d, "b2b1", "/img/*", 60, signNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("경고가 없어야 한다: %v", warnings)
+	}
+	if res.TokenName != "mytoken" {
+		t.Errorf("tokenName = %q", res.TokenName)
+	}
+	// st 를 넣으면 엣지 시계가 느릴 때 "너무 이르다" 로 거부된다
+	if strings.Contains(res.Token, "st=") {
+		t.Errorf("st 가 들어갔다: %s", res.Token)
+	}
+	if !strings.HasPrefix(res.Token, "exp=1700000060~acl=/img/*~hmac=") {
+		t.Errorf("token = %q", res.Token)
+	}
+	// 와일드카드 ACL 로는 요청 가능한 URL 이 만들어지지 않는다 — 페이로드에서 생략한다
+	if res.URL != "" {
+		t.Errorf("url = %q", res.URL)
+	}
+
+	// 사람 출력은 자리표시를 끼워 형태를 보여준다
+	got := strings.Join(render(func(w *bytes.Buffer) { renderEdgeSign(w, res) }), "\n")
+	if !strings.Contains(got, "https://cdn.example.com/img/<file>?mytoken=") {
+		t.Errorf("URL 예시:\n%s", got)
+	}
+	if !strings.Contains(got, "mytoken   exp=") {
+		t.Errorf("토큰 줄 정렬:\n%s", got)
+	}
+}
+
+func TestPlanEdgeSignWarnsWhenAuthDisabled(t *testing.T) {
+	d := edgeWithAuth(t, `{"enabled":false}`)
+
+	// 토큰은 만들어 준다 — edgeAuth 를 켜기 전에 발급 코드를 준비하는 것이 정상 순서다
+	res, warnings, err := planEdgeSign(d, "b2b1", "/img/*", 60, signNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Token == "" {
+		t.Error("토큰이 발급돼야 한다")
+	}
+	joined := strings.Join(warnings, "\n")
+	for _, want := range []string{"edgeAuth 가 꺼져 있다", "tokenName 이 없어 'token' 을 가정했다"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("빠진 경고 %q: %v", want, warnings)
+		}
+	}
+}
+
+func TestPlanEdgeSignWarnsOnWrongAuthType(t *testing.T) {
+	d := edgeWithAuth(t, `{"enabled":true,"type":"IP_ACL","tokenName":"t"}`)
+
+	_, warnings, err := planEdgeSign(d, "b2b1", "/a/x.png", 60, signNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(warnings, "\n"), "인증 유형은 IP_ACL 다") {
+		t.Errorf("warnings = %v", warnings)
+	}
+}
+
+// hex 디코딩은 대소문자 무관이라 'B2B1' 과 'b2b1' 은 같은 키 바이트다 — 오거부하면 안 된다.
+func TestPlanEdgeSignAcceptsHexCaseDifference(t *testing.T) {
+	d := edgeWithAuth(t, `{"enabled":true,"type":"SIGNED_URL","tokenName":"t","tokenKey":"b2b1"}`)
+
+	if _, _, err := planEdgeSign(d, "B2B1", "/a/*", 60, signNow); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 키가 다르면 만들어봐야 403 이고, 알고리즘 오류와 증상이 같아 원인을 못 가린다.
+func TestPlanEdgeSignRejectsMismatchedKey(t *testing.T) {
+	d := edgeWithAuth(t, `{"enabled":true,"type":"SIGNED_URL","tokenName":"t","tokenKey":"deadbeef"}`)
+
+	_, _, err := planEdgeSign(d, "b2b1", "/a/*", 60, signNow)
+	if err == nil || !strings.Contains(err.Error(), "Token Key 와 다르다") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// tokenKey 가 어느 출력 경로로도 새지 않아야 한다.
+func TestPlanEdgeSignNeverLeaksTokenKey(t *testing.T) {
+	const dummy = "aabbccddeeff00112233445566778899"
+	d := edgeWithAuth(t, `{"enabled":true,"type":"SIGNED_URL","tokenName":"token","tokenKey":"`+dummy+`"}`)
+
+	res, warnings, err := planEdgeSign(d, dummy, "/a/*", 60, signNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	human := strings.Join(render(func(w *bytes.Buffer) { renderEdgeSign(w, res) }), "\n")
+	payload, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"사람 출력": human,
+		"경고":    strings.Join(warnings, "\n"),
+		"페이로드":  string(payload),
+	} {
+		if strings.Contains(text, dummy) {
+			t.Errorf("%s 에 tokenKey 가 있다:\n%s", name, text)
+		}
+	}
+}
+
+// 값은 보통 `{"password":"..."}` 처럼 JSON 문자열로 이중 인코딩돼 온다.
+func TestPickJSONKey(t *testing.T) {
+	v, err := pickJSONKey(`{"password":"new"}`, "password")
+	if err != nil || v != "new" {
+		t.Fatalf("got %#v, %v", v, err)
+	}
+
+	// 중첩 객체는 '[object Object]' 가 아니라 파이프로 쓸 수 있는 JSON 이어야 한다
+	v, err = pickJSONKey(`{"db":{"host":"h","port":5432}}`, "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := compactJSON(v); got != `{"host":"h","port":5432}` {
+		t.Errorf("compactJSON = %q", got)
+	}
+
+	// 없는 키를 조용히 빈 값으로 넘기지 않는다
+	if _, err := pickJSONKey(`{"password":"new"}`, "username"); err == nil ||
+		!strings.Contains(err.Error(), "키 'username' 가 값에 없다") {
+		t.Errorf("err = %v", err)
+	}
+	// 값이 JSON 이 아니면 다른 안내를 준다
+	if _, err := pickJSONKey("plain", "k"); err == nil ||
+		!strings.Contains(err.Error(), "값이 JSON 이 아니라 키 'k' 를 뽑을 수 없다") {
+		t.Errorf("err = %v", err)
+	}
+	// 배열·스칼라는 JSON 이지만 키가 없다
+	if _, err := pickJSONKey(`["a"]`, "k"); err == nil ||
+		!strings.Contains(err.Error(), "키 'k' 가 값에 없다") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// compactJSON 은 HTML escape 없이 직렬화한다.
+func TestCompactJSONDoesNotEscapeHTML(t *testing.T) {
+	if got := compactJSON(map[string]string{"v": "a&b<c>"}); got != `{"v":"a&b<c>"}` {
+		t.Errorf("got %q", got)
+	}
+}
+
+// kubeconfig 경고 조건 — users 섹션은 줄 시작에서만 인정한다.
+func TestUsersSectionDetection(t *testing.T) {
+	if usersSection.MatchString("apiVersion: v1\nclusters: []\ncontexts: []\n") {
+		t.Error("users 없는 뼈대를 있다고 읽었다")
+	}
+	if !usersSection.MatchString("apiVersion: v1\nusers:\n- name: x\n") {
+		t.Error("users 섹션을 못 찾았다")
+	}
+	// 들여쓴 users 는 최상위 섹션이 아니다
+	if usersSection.MatchString("apiVersion: v1\n  users:\n") {
+		t.Error("들여쓴 users 를 최상위로 읽었다")
+	}
+}
+
+// 상태 기계가 비대칭이라(cancel-deletion 은 ENABLE 이 아니라 DISABLE 로 복구된다) 다음 명령
+// 안내가 없으면 사용자가 막힌다.
+func TestRenderSecretTransition(t *testing.T) {
+	d := obj(t, `{"secretId":"abc","secretStatus":"REVOKE","updateDate":1753167096831}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretTransition(w, "db-cred", d, secretRmHint) }),
+		"db-cred → REVOKE (2025-07-22T06:51:36.831Z)",
+		"복구: ncp secret rm-cancel db-cred  ('get' 의 destroy at 까지)",
+	)
+
+	d = obj(t, `{"secretId":"abc","secretStatus":"DISABLE","updateDate":1753167096831}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretTransition(w, "db-cred", d, secretRmCancelHint) }),
+		"db-cred → DISABLE (2025-07-22T06:51:36.831Z)",
+		"이용 재개: ncp secret enable db-cred",
+	)
+
+	// enable / disable 은 안내가 없다
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretTransition(w, "db-cred", d, nil) }),
+		"db-cred → DISABLE (2025-07-22T06:51:36.831Z)")
+}
+
+// URL 단위 퍼지는 즉시 반영되므로 소요 시간 경고를 붙이지 않는다.
+func TestRenderPurgeWarnsOnlyForNonURL(t *testing.T) {
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderPurge(w, edgePurgeResult{EdgeID: 1001, PurgeType: "PATTERN", PurgeRequestID: []any{"90001"}})
+	}),
+		"PATTERN 퍼지 요청됨 — purgeRequestId=90001",
+		"URL 단위가 아니면 글로벌 리전에서 40분까지 걸릴 수 있다",
+		"진행 확인: ncp edge purge-status <purgeRequestId>",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderPurge(w, edgePurgeResult{EdgeID: 1001, PurgeType: "URL", PurgeRequestID: []any{"90002"}})
+	}),
+		"URL 퍼지 요청됨 — purgeRequestId=90002",
+		"진행 확인: ncp edge purge-status <purgeRequestId>",
+	)
+}
+
+// 이름 ref 가 몇 개든 엣지 목록 조회는 한 번이면 된다. ref 마다 다시 훑으면 요청이 배로 늘어난다.
+func TestEdgeIDsForListsOnce(t *testing.T) {
+	edges := []map[string]any{
+		obj(t, `{"id":1001,"edgeName":"cdn","statusType":"RUNNING","profileName":"prof"}`),
+		obj(t, `{"id":1002,"edgeName":"cdn2","statusType":"RUNNING","profileName":"prof"}`),
+	}
+	calls := 0
+	list := func() ([]map[string]any, error) {
+		calls++
+		return edges, nil
+	}
+
+	ids, err := edgeIDsFor([]string{"cdn", "cdn2"}, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("목록 조회 %d회, 기대 1회", calls)
+	}
+	if len(ids) != 2 || ids[0] != 1001 || ids[1] != 1002 {
+		t.Errorf("ids = %v", ids)
+	}
+
+	// 전부 숫자 ref 면 목록을 아예 조회하지 않는다
+	calls = 0
+	ids, err = edgeIDsFor([]string{"1001", "1002"}, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Errorf("숫자 ref 에도 목록을 조회했다 (%d회)", calls)
+	}
+	if len(ids) != 2 {
+		t.Errorf("ids = %v", ids)
+	}
+
+	// 없는 이름은 목록 조회 후 실패한다
+	if _, err := edgeIDsFor([]string{"nope"}, list); err == nil ||
+		!strings.Contains(err.Error(), "edge 'nope' 없음") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// stdout 은 `> kubeconfig.yaml` 리다이렉트용 원문 전용이라, users 누락 안내는 stderr 로 나가야 한다.
+func TestKubeconfigWarning(t *testing.T) {
+	skeleton := "apiVersion: v1\nclusters:\n- cluster: {}\ncontexts: []\n"
+	if w := kubeconfigWarning(skeleton); !strings.Contains(w, "users 섹션 없음") {
+		t.Errorf("경고가 없다: %q", w)
+	}
+	if w := kubeconfigWarning(skeleton + "users:\n- name: x\n"); w != "" {
+		t.Errorf("경고가 붙었다: %q", w)
+	}
+}
+
+// 변이 페이로드는 구조체다 — 응답에 섞여 온 비밀이 정의되지 않은 필드로 새어나갈 수 없다.
+func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    any
+		want string
+	}{
+		{"subaccount create", accountCreateResult{LoginID: "deploy-bot", SubAccountID: "id1"},
+			`{"loginId":"deploy-bot","subAccountId":"id1"}`},
+		{"secret set", secretSetResult{SecretID: "abc", Stage: "ACTIVE", Updated: true},
+			`{"secretId":"abc","stage":"ACTIVE","updated":true}`},
+		{"secret create", secretCreateResult{SecretID: "abc", SecretName: "newsec", SecretStatus: "ENABLE"},
+			`{"secretId":"abc","secretName":"newsec","secretStatus":"ENABLE"}`},
+		{"role create", roleCreateResult{RoleName: "svc", RoleType: "Service", RoleNo: "r1"},
+			`{"roleName":"svc","roleType":"Service","roleNo":"r1"}`},
+		{"policy op", policyOpResult{ID: "id1", PolicyIDList: []string{"p1"}},
+			`{"id":"id1","policyIdList":["p1"]}`},
+	} {
+		if got := compactJSON(tc.v); got != tc.want {
+			t.Errorf("%s:\n  got  %s\n  want %s", tc.name, got, tc.want)
+		}
+	}
+}

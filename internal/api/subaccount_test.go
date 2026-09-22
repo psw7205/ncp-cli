@@ -1,0 +1,330 @@
+package api
+
+import "testing"
+
+const (
+	testAccountID = "89b556d0-1234-4abc-8def-0123456789ab"
+	testPolicyID  = "24f1aa30-5678-4abc-8def-0123456789ab"
+)
+
+var testAccount = map[string]any{
+	"subAccountId": testAccountID, "loginId": "deploy-bot", "name": "배포봇",
+	"active": true, "canAPIGatewayAccess": true, "canConsoleAccess": false,
+	"createTime": "2026-08-21T00:00:00Z",
+}
+
+func pageStub(isLast bool, items ...map[string]any) stub {
+	return ok(map[string]any{
+		"page": 0, "totalPages": 1, "totalItems": len(items), "isLast": isLast, "items": items,
+	})
+}
+
+func TestNormalizeRoleType(t *testing.T) {
+	for in, want := range map[string]string{
+		"server": "Server", "ACCOUNT": "Account", "Service": "Service", "SERVER": "Server",
+	} {
+		got, err := NormalizeRoleType(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeRoleType(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	// SSO 역할은 Ncloud Single Sign-On 서비스에서만 만들 수 있어 여기 없다.
+	for _, bad := range []string{"sso", "user", ""} {
+		_, err := NormalizeRoleType(bad)
+		wantErr(t, err, "Server|Account|Service")
+	}
+}
+
+// page 는 0-base 다 — Secret Manager 의 pageNo 는 1-base 라 복사해 오면 첫 페이지를 두 번 읽는다.
+func TestSubAccountListPaginatesZeroBase(t *testing.T) {
+	second := map[string]any{"subAccountId": testPolicyID, "loginId": "audit-bot"}
+	h := newHarness(t, pageStub(false, testAccount), pageStub(true, second))
+
+	got, err := h.sub().Accounts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /api/v1/sub-accounts?page=0&size=100",
+		"GET /api/v1/sub-accounts?page=1&size=100",
+	)
+	if len(got) != 2 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// isLast 가 안 오는 응답 변형에서 무한 루프가 되지 않게, 마지막 판정을 보수적으로 한다.
+func TestSubAccountListStopsWithoutIsLast(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"items": []any{testAccount}}))
+
+	got, err := h.sub().Accounts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %v", got)
+	}
+	h.wantTails("GET /api/v1/sub-accounts?page=0&size=100")
+}
+
+// searchWord 검색은 부분 일치라 정확 일치로 다시 거른다.
+func TestSubAccountResolvesLoginIDExactly(t *testing.T) {
+	near := map[string]any{"subAccountId": testPolicyID, "loginId": "deploy-bot-2"}
+	h := newHarness(t, pageStub(true, near, testAccount))
+
+	id, err := h.sub().ResolveAccountID(t.Context(), "deploy-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/sub-accounts?searchColumn=loginId&searchWord=deploy-bot&page=0&size=100")
+	if id != testAccountID {
+		t.Fatalf("id = %q", id)
+	}
+}
+
+func TestSubAccountResolveByUUIDSkipsList(t *testing.T) {
+	h := newHarness(t, ok([]any{}))
+
+	svc := h.sub()
+	id, err := svc.ResolveAccountID(t.Context(), testAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Keys(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/sub-accounts/" + testAccountID + "/access-keys")
+}
+
+func TestSubAccountResolveRequiresRef(t *testing.T) {
+	h := newHarness(t)
+	_, err := h.sub().ResolveAccountID(t.Context(), "")
+	wantErr(t, err, "loginId 또는 subAccountId 가 필요하다")
+	_, err = h.sub().ResolveRoleID(t.Context(), "")
+	wantErr(t, err, "role 이름 또는 roleNo 가 필요하다")
+	_, err = h.sub().ResolvePolicyID(t.Context(), "")
+	wantErr(t, err, "policy 이름 또는 policyId 가 필요하다")
+	if len(h.calls) != 0 {
+		t.Errorf("요청 전에 거부해야 한다: %v", h.tails())
+	}
+}
+
+// 콘솔 없는 API 전용 계정. false 필드가 바디에서 빠지면 조건부 필수인 password 를 요구받는다.
+func TestSubAccountCreateBody(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"id": testAccountID, "success": true, "generatedPassword": "hunter2secret"}))
+
+	if _, err := h.sub().CreateAccount(t.Context(), "deploy-bot", "배포봇", "ci deploy"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/sub-accounts")
+	h.wantBody(0, `{"loginId":"deploy-bot","name":"배포봇","canAPIGatewayAccess":true,`+
+		`"canConsoleAccess":false,"needPasswordGenerate":true,"needPasswordReset":false,"memo":"ci deploy"}`)
+}
+
+func TestSubAccountCreateOmitsEmptyMemo(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"id": testAccountID, "success": true}))
+
+	if _, err := h.sub().CreateAccount(t.Context(), "deploy-bot", "배포봇", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.wantBody(0, `{"loginId":"deploy-bot","name":"배포봇","canAPIGatewayAccess":true,`+
+		`"canConsoleAccess":false,"needPasswordGenerate":true,"needPasswordReset":false}`)
+}
+
+func TestSubAccountKeyOps(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true}))
+	if err := h.sub().DeleteKey(t.Context(), testAccountID, "ncp_iam_BPASKR000000"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/sub-accounts/" + testAccountID + "/access-keys")
+	h.wantBody(0, `{"accessKey":"ncp_iam_BPASKR000000"}`)
+
+	h = newHarness(t, ok(map[string]any{"success": true}))
+	if err := h.sub().SetKeyState(t.Context(), testAccountID, "ncp_iam_X", false); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("PUT /api/v1/sub-accounts/" + testAccountID + "/access-keys")
+	h.wantBody(0, `{"accessKey":"ncp_iam_X","active":false}`)
+}
+
+func TestSubAccountPolicyAdd(t *testing.T) {
+	h := newHarness(t,
+		pageStub(true, map[string]any{
+			"policyId": testPolicyID, "policyName": "NCP_VPC_VIEWER", "policyType": "SYSTEM_MANAGED",
+		}),
+		ok(map[string]any{"success": true, "id": testAccountID}),
+	)
+
+	svc := h.sub()
+	ids, err := svc.ResolvePolicyIDs(t.Context(), []string{"NCP_VPC_VIEWER"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetAccountPolicies(t.Context(), testAccountID, ids, true); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /api/v1/policies?searchColumn=policyName&searchWord=NCP_VPC_VIEWER&page=0&size=100",
+		"POST /api/v1/sub-accounts/"+testAccountID+"/policies",
+	)
+	h.wantBody(1, `{"policyIdList":["`+testPolicyID+`"]}`)
+}
+
+func TestSubAccountPolicyRemoveUsesDelete(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true}))
+
+	if err := h.sub().SetRolePolicies(t.Context(), testAccountID, []string{testPolicyID}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/roles/" + testAccountID + "/policies")
+	h.wantBody(0, `{"policyIdList":["`+testPolicyID+`"]}`)
+}
+
+// 관리형과 사용자 정의 정책의 이름이 겹치면 어느 권한을 줬는지 모르는 채로 성공한다.
+func TestSubAccountAmbiguousPolicyFails(t *testing.T) {
+	h := newHarness(t, pageStub(true,
+		map[string]any{"policyId": testPolicyID, "policyName": "my-policy", "policyType": "SYSTEM_MANAGED"},
+		map[string]any{"policyId": testAccountID, "policyName": "my-policy", "policyType": "USER_CREATED"},
+	))
+
+	_, err := h.sub().ResolvePolicyID(t.Context(), "my-policy")
+	wantErr(t, err, "policy 'my-policy' 가 2개 — policyId 로 지정할 것:")
+	wantErr(t, err, "\n  "+testPolicyID+" [SYSTEM_MANAGED]")
+}
+
+func TestSubAccountMissingPolicyHintNamesRef(t *testing.T) {
+	h := newHarness(t, pageStub(true))
+
+	_, err := h.sub().ResolvePolicyID(t.Context(), "nope")
+	wantErr(t, err, "policy 'nope' 없음 — 'ncp subaccount policies nope' 로 확인")
+}
+
+// sessionExpirationSec 은 Account 타입만 필수이고 다른 타입은 거부된다(에러 9002).
+// 조건부 필수의 방향이 secret create 와 반대다.
+func TestSubAccountRoleCreateSessionOnlyForAccount(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true, "id": testAccountID}))
+	if _, err := h.sub().CreateRole(t.Context(), "console-role", "Account", "콘솔 위임"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/roles")
+	h.wantBody(0, `{"roleName":"console-role","roleType":"Account","sessionExpirationSec":3600,"descCont":"콘솔 위임"}`)
+
+	h = newHarness(t, ok(map[string]any{"success": true, "id": testAccountID}))
+	if _, err := h.sub().CreateRole(t.Context(), "svc-role", "Service", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.wantBody(0, `{"roleName":"svc-role","roleType":"Service"}`)
+}
+
+func TestSubAccountRolesSearchQuery(t *testing.T) {
+	h := newHarness(t, pageStub(true))
+
+	if _, err := h.sub().Roles(t.Context(), "deploy"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/roles?searchColumn=roleName&searchWord=deploy&page=0&size=100")
+}
+
+// 상태 설정은 바디가 아니라 **쿼리** active 다 (suspendrole §요청 쿼리 파라미터).
+// 바디로 보내면 쿼리가 비어 필수 파라미터 누락이 된다.
+func TestSubAccountRoleStateUsesQuery(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true}))
+	if err := h.sub().SetRoleState(t.Context(), testAccountID, true); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("PUT /api/v1/roles/" + testAccountID + "/enable?active=true")
+	h.wantBody(0, "")
+
+	h = newHarness(t, ok(map[string]any{"success": true}))
+	if err := h.sub().SetRoleState(t.Context(), testAccountID, false); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("PUT /api/v1/roles/" + testAccountID + "/enable?active=false")
+}
+
+func TestSubAccountDeleteRole(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true}))
+
+	if err := h.sub().DeleteRole(t.Context(), testAccountID); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/roles/" + testAccountID)
+}
+
+// 개요 §응답 상태 코드가 HTTP 200 에 실패("최대 허용값을 초과하였습니다")를 실을 수 있다고
+// 명시한다 — 상태코드만 보면 삭제 실패가 성공 메시지가 된다.
+func TestSubAccountRejectsSuccessFalse(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": false, "message": "최대 허용값을 초과하였습니다."}))
+
+	err := h.sub().DeleteAccount(t.Context(), testAccountID)
+	wantErr(t, err, "API error — 최대 허용값을 초과하였습니다.")
+}
+
+func TestSubAccountRejectsErrorCode(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"errorCode": 904, "message": "유효하지 않은 API Key입니다."}))
+
+	_, err := h.sub().Groups(t.Context())
+	wantErr(t, err, "API error — 904 유효하지 않은 API Key입니다.")
+}
+
+// errorCode 만 오고 message 가 없으면 코드만 찍는다.
+func TestSubAccountErrorCodeWithoutMessage(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"errorCode": 904}))
+
+	_, err := h.sub().Groups(t.Context())
+	wantErr(t, err, "API error — 904")
+	if got := err.Error(); got != "API error — 904" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSubAccountKeysReturnsBareArray(t *testing.T) {
+	h := newHarness(t, ok([]any{
+		map[string]any{"accessKey": "ncp_iam_X", "active": true, "createTime": "2026-08-21T00:00:00Z"},
+	}))
+
+	keys, err := h.sub().Keys(t.Context(), testAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 1 || Str(keys[0], "accessKey") != "ncp_iam_X" {
+		t.Fatalf("got %v", keys)
+	}
+}
+
+// 역할 정책 할당은 계정 경로가 아니라 /roles 경로로 POST 한다.
+func TestSubAccountRolePolicyAddPath(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true}))
+
+	if err := h.sub().SetRolePolicies(t.Context(), testAccountID, []string{testPolicyID}, true); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/roles/" + testAccountID + "/policies")
+	h.wantBody(0, `{"policyIdList":["`+testPolicyID+`"]}`)
+}
+
+// 계정 정책 해제는 같은 바디에 DELETE 다.
+func TestSubAccountAccountPolicyRemovePath(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true}))
+
+	if err := h.sub().SetAccountPolicies(t.Context(), testAccountID, []string{testPolicyID}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/sub-accounts/" + testAccountID + "/policies")
+}
+
+// ResolvePolicyIDs 는 정책마다 목록을 조회한다 — API 가 배열을 받으므로 할당은 한 번이다.
+func TestSubAccountResolvesEachPolicy(t *testing.T) {
+	h := newHarness(t,
+		pageStub(true, map[string]any{"policyId": "p1", "policyName": "A", "policyType": "SYSTEM_MANAGED"}),
+		pageStub(true, map[string]any{"policyId": "p2", "policyName": "B", "policyType": "SYSTEM_MANAGED"}),
+	)
+
+	ids, err := h.sub().ResolvePolicyIDs(t.Context(), []string{"A", "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || ids[0] != "p1" || ids[1] != "p2" {
+		t.Fatalf("ids = %v", ids)
+	}
+}

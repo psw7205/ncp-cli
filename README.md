@@ -1,0 +1,141 @@
+# ncp-cli
+
+NAVER Cloud Platform API를 다루기 위한 **서명 계층 · CLI · 사용법 레퍼런스**. Go + Cobra.
+
+NCP는 서비스가 달라도 `*.apigw.ntruss.com` 계열이면 인증 규약이 동일하다. 그 한 벌을
+`internal/api/sign.go` · `client.go`에 두고, 서비스 모듈은 host와 path만 다르게 준다.
+
+## 설치
+
+```sh
+go build -o ncp .          # 현재 디렉토리에 바이너리
+go install .               # $GOBIN 에 설치
+```
+
+Go 1.25+. 외부 의존성은 Cobra 하나다.
+
+## 셋업
+
+```sh
+cp .env.example .env       # NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY 입력
+./ncp                      # 서비스·커맨드 목록
+./ncp vpc list             # 자격증명·서명·네트워크 도달성 확인
+```
+
+## 설정
+
+조회 순서는 다음과 같고, 빈 문자열은 **미설정**으로 취급한다.
+
+```text
+셸 환경변수  →  $NCP_ENV_FILE  →  ./.env  →  ~/.config/ncp/env  →  기본값
+```
+
+파일은 **처음 찾은 하나만** 읽는다. `$NCP_ENV_FILE` 을 지정했는데 파일이 없으면 오설정으로 보고
+에러를 내지만, 자동 탐색 위치는 없어도 조용히 넘어간다 — CI에서는 환경변수만으로 동작한다.
+설치형으로 쓰려면 `.env.example` 을 `~/.config/ncp/env` 로 복사한다.
+
+| 변수 | 필수 | 기본 | 쓰는 곳 |
+|---|---|---|---|
+| `NCLOUD_ACCESS_KEY` | O | – | 모든 요청 서명 |
+| `NCLOUD_SECRET_KEY` | O | – | 모든 요청 서명 |
+| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks` base path |
+| `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` | `secret` host + base path |
+| `GLOBAL_EDGE_SECRET_KEY` | `edge sign` 만 | – | 서명 URL 토큰 HMAC 키 |
+| `NCP_ENV_FILE` | | – | 설정 파일 경로 명시 지정 |
+
+자격증명은 **커맨드를 실제로 실행할 때만** 요구한다. 키 없이도 `ncp`, `ncp --help`,
+`ncp <service>` 의 usage는 뜬다.
+
+## 인증
+
+`*.apigw.ntruss.com` 계열은 정적 키 두 개로 요청마다 서명한다. 로그인 API·refresh token·토큰
+저장이 없다.
+
+```text
+HmacSHA256("{METHOD} {path+query}\n{timestamp}\n{accessKey}") → base64
+헤더  x-ncp-apigw-timestamp / x-ncp-iam-access-key / x-ncp-apigw-signature-v2
+```
+
+규약과 함정은 [`docs/auth.md`](docs/auth.md) — 새 서비스를 붙이기 전에 읽을 것.
+
+## 프로그램에서 쓰기
+
+사람이 읽는 표 대신 언랩된 응답을 그대로 받으려면 `--json` 을 준다. 결과는 stdout, 경고와 에러는
+stderr, 실패는 exit 1이므로 파이프와 exit code만으로 성공을 판정할 수 있다.
+
+```sh
+./ncp --json vpc list | jq '.[].subnetList[].subnetNo'
+printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv에 남지 않는다
+```
+
+값 인자에 `-` 를 주면 stdin에서 읽고 끝 개행 하나를 벗긴다. 시크릿을 argv로 넘기면 셸 히스토리와
+같은 호스트의 `ps` 출력에 남으므로 이 경로를 쓴다.
+
+`--json` 페이로드는 조회 계열은 언랩된 응답 그대로, 변이 계열은 식별 필드만 담은 객체다. 사람용
+출력이 감추는 값(엣지의 `tokenKey`, 시크릿의 암호화된 값, 서브 계정의 자동 생성 비밀번호)은
+`--json` 에도 실리지 않는다.
+
+## 커맨드 예시
+
+```sh
+./ncp vpc list                                  # VPC + subnet
+./ncp secret list                               # 시크릿 목록 (값 미노출)
+./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만
+./ncp edge purge cdn '/static/*.png'            # 유형을 대상 형식에서 판별
+./ncp edge sign cdn '/img/*' 600                # 서명 URL 토큰
+./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
+./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
+```
+
+전체 목록은 `./ncp`.
+
+## 구조
+
+| 경로 | 역할 |
+|---|---|
+| `main.go` | 신호 처리, `ncp: <msg>` / exit 1 |
+| `cmd/root.go` | Cobra wiring, usage 트리, 라우팅·flag 에러 |
+| `cmd/<service>.go` | 커맨드 정의, 인자 검증, 사람용 렌더링 |
+| `internal/api/client.go` | HTTP 요청. **서비스가 늘어도 여기는 안 늘어난다** |
+| `internal/api/sign.go` | signature v2 서명 + `encodeURIComponent` |
+| `internal/api/errors.go` | apigw 공통 error 봉투와 HTTP 실패 문장 |
+| `internal/api/resolve.go` | 이름→ID 해석의 0개·다중 판정 |
+| `internal/api/<service>.go` | 서비스별 host·path·봉투 언랩 |
+| `internal/config` | 설정 조회 순서와 `.env` 파싱 |
+| `internal/output` | 사람용 출력과 `--json` 의 유일한 분기점 |
+| `docs/auth.md` | 인증 규약과 함정 |
+| `docs/adding-a-service.md` | 공식 문서 → 서비스 모듈 변환 레시피 |
+
+## 서비스 추가
+
+전체 절차는 **[`docs/adding-a-service.md`](docs/adding-a-service.md)** — 공식 문서를 `.md`
+엔드포인트로 확보하는 법부터 실호출 검증까지. 코드 쪽만 보면 두 파일이다.
+
+```text
+internal/api/<name>.go   host + 봉투 언랩 + 메서드
+cmd/<name>.go            커맨드 정의 + 사람용 렌더링,  cmd/root.go 의 AddCommand 에 등록
+```
+
+서명과 타임아웃은 `api.Client` 가 갖고 있고, 응답 봉투의 에러 검사는 서비스 모듈의 몫이다 —
+봉투가 서비스 계열마다 다르다. 서비스 모듈에서 HMAC을 다시 짜지 말 것.
+
+stdout은 `output.Emit(w, jsonMode, data, render)` 한 번으로 낸다. 사람용 출력과 `--json` 이 갈리는
+자리가 여기뿐이라야 한쪽만 고쳐지는 드리프트가 생기지 않는다.
+
+## 개발
+
+```sh
+go build ./...
+go vet ./...
+go test ./...
+gofmt -l .        # 출력이 비어야 한다
+```
+
+테스트는 네트워크에 의존하지 않는다. `internal/api` 는 `httptest.Server` 가 요청을 기록하며
+서명을 재계산해 요청 URL과 대조하고, `cmd` 는 root 커맨드를 버퍼에 붙여 실행한다.
+
+```sh
+./ncp --help            # usage 트리
+./ncp vpc list          # 자격증명·서명·도달성 실호출
+./ncp --json vpc list   # 페이로드가 유효한 JSON 인지
+```
