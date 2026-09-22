@@ -1,0 +1,6 @@
+service	hosts	slugs	note
+vpc	ncloud.apigw.ntruss.com	networking-vpc	ncp vpc — VPC 전용 host 가 없어 공통 API host 를 Server·ACG 등과 공유한다. slug 로 좁혀야 한다
+secret	ocapi-kr.ncloud.com,ocapi-jp.ncloud.com,secretmanager.apigw.ntruss.com	secretmanager-	ncp secret — 엔드포인트가 KMS 키 격리 타입·리전에 따라 셋으로 갈린다
+edge	edge.apigw.ntruss.com	edge-,purge-,profile-	ncp edge — 프로필·퍼지 페이지는 slug 에 서비스 prefix 가 없어 host 로 잡힌다. slug 는 요청 예시 없는 개요·데이터타입 페이지용
+subaccount	subaccount.apigw.ntruss.com	management-subaccount	ncp subaccount — External Access API 는 host 가 externalaccess.apigw.ntruss.com 으로 달라 범위 밖
+nks	nks.apigw.ntruss.com	nks-,compute-vpckubernetesservice	ncp nks — 리전이 host 가 아니라 URI path 에 박힌다

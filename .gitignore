@@ -8,6 +8,10 @@ out/
 logs/
 *.log
 
+# API 대조표의 로컬 기준선 — 공식 문서에서 뽑은 지문이라 커밋하지 않는다.
+# 근거는 docs/api-coverage/README.md §왜 기준선을 커밋하지 않나
+docs/api-coverage/inventory.tsv
+
 # Environment
 .env
 .env.*

@@ -2,6 +2,10 @@
 
 NAVER Cloud Platform API를 다루기 위한 **서명 계층 · CLI · 사용법 레퍼런스**. Go + Cobra.
 
+> 네이버클라우드가 만들거나 보증한 도구가 아니다. NAVER Cloud Platform, NCP, ncloud 는
+> 네이버클라우드 주식회사의 상표이며, 이 저장소는 그 API 를 호출하기 위해 이름을 서술적으로만
+> 쓴다.
+
 NCP는 서비스가 달라도 `*.apigw.ntruss.com` 계열이면 인증 규약이 동일하다. 그 한 벌을
 `internal/api/sign.go` · `client.go`에 두고, 서비스 모듈은 host와 path만 다르게 준다.
 
@@ -105,6 +109,23 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 | `internal/output` | 사람용 출력과 `--json` 의 유일한 분기점 |
 | `docs/auth.md` | 인증 규약과 함정 |
 | `docs/adding-a-service.md` | 공식 문서 → 서비스 모듈 변환 레시피 |
+| `docs/api-coverage/` | 공식 API 문서 대조표와 갱신 워크플로우 |
+| `tools/apicheck/` | 대조표 수집·대조 도구 (CLI 바이너리와 별개) |
+
+## 어떤 API 가 빠져 있나
+
+공식 문서 3,200여 페이지를 전수 조사해 구현 현황을 대조표로 들고 있다. 현황과 다음에 붙일
+수 있는 API 는 여기서 본다.
+
+```sh
+go run ./tools/apicheck report   # 네트워크 없이 집계
+go run ./tools/apicheck check    # 문서가 바뀌었는지 확인 (변경 있으면 exit 1)
+```
+
+변경 감지 기준선(`docs/api-coverage/inventory.tsv`)은 커밋하지 않는다. 처음 받았으면
+`go run ./tools/apicheck sync -full -cache /tmp/ncp-md` 로 한 번 만든다 — 이유는 아래 문서에 있다.
+
+절차와 파일 포맷은 **[`docs/api-coverage/README.md`](docs/api-coverage/README.md)**.
 
 ## 서비스 추가
 

@@ -1,0 +1,226 @@
+slug	service	status	command	note
+edge-activate	edge	implemented	edge start	요청 형태만 테스트로 고정. 실호출 미검증
+edge-create	edge	not-implemented		
+edge-delete	edge	implemented	edge rm	요청 형태만 테스트로 고정. 실호출 미검증 — 되돌릴 수 없다
+edge-deletecertificate	edge	not-implemented		
+edge-deletecertificateslotid	edge	not-implemented		
+edge-edit	edge	not-implemented		
+edge-getcertificate	edge	not-implemented		
+edge-getcertificatelist	edge	not-implemented		
+edge-information	edge	implemented	edge get / edge sign	문서 URI 는 단수형 /api/v1/cdn-edge/{edgeId} 인데 실제로는 404 다. 구현은 복수형 /api/v1/cdn-edges/{edgeId} — 실호출로 확인했다. edge sign 도 tokenKey 대조를 위해 이 API 를 읽는다
+edge-listing	edge	implemented	edge list	프로필을 생략하면 전체 프로필을 훑는다
+edge-postcertificate	edge	not-implemented		
+edge-postcertificateslotid	edge	not-implemented		
+edge-putcertificate	edge	not-implemented		
+edge-putcertificateslotidtls	edge	not-implemented		
+edge-statistics-summary	edge	not-implemented		
+edge-status	edge	implemented	edge status	
+edge-stop	edge	implemented	edge stop	요청 형태만 테스트로 고정. 실호출 미검증 — 정지는 서비스를 끊는다
+management-subaccount-2factorauthentication	subaccount	not-implemented		
+management-subaccount-addgrouptag	subaccount	not-implemented		
+management-subaccount-addpolicytag	subaccount	not-implemented		
+management-subaccount-addroletag	subaccount	not-implemented		
+management-subaccount-addsubaccounttogroup	subaccount	not-implemented		
+management-subaccount-addtag	subaccount	not-implemented		
+management-subaccount-attachentitytorole	subaccount	not-implemented		
+management-subaccount-attachentitytorole01	subaccount	not-implemented		
+management-subaccount-attachpolicytogroup	subaccount	not-implemented		
+management-subaccount-attachpolicytorole	subaccount	implemented	subaccount role-policy-add	
+management-subaccount-attachpolicytosubaccount	subaccount	implemented	subaccount policy-add	
+management-subaccount-attachsubaccounttogroup	subaccount	not-implemented		
+management-subaccount-checkloginid	subaccount	not-implemented		
+management-subaccount-checkpassword	subaccount	not-implemented		
+management-subaccount-createaccesskey	subaccount	implemented	subaccount key-create	Secret Key 는 이 출력에서만 볼 수 있다
+management-subaccount-creategroup	subaccount	not-implemented		
+management-subaccount-createpolicy	subaccount	not-implemented		
+management-subaccount-createrole	subaccount	partial	subaccount role-create	sessionExpirationSec 은 Account 타입에만 3600 으로 보낸다. 적용 대상(entities)은 붙이지 않는다
+management-subaccount-createsubaccount	subaccount	partial	subaccount create	API 전용 계정만 만든다 — canConsoleAccess=false, needPasswordGenerate=true. 응답의 generatedPassword 는 출력하지 않는다
+management-subaccount-deletegroup	subaccount	not-implemented		
+management-subaccount-deletekey	subaccount	implemented	subaccount key-rm	accessKey 를 바디로 실은 DELETE 다
+management-subaccount-deletepolicy	subaccount	not-implemented		
+management-subaccount-deletepolicymulti	subaccount	not-implemented		
+management-subaccount-deleterole	subaccount	implemented	subaccount role-rm	
+management-subaccount-deletesubaccount	subaccount	implemented	subaccount rm	
+management-subaccount-deletesubaccountfromgroup	subaccount	not-implemented		
+management-subaccount-detachentityfromrole	subaccount	not-implemented		
+management-subaccount-detachentityfromrole01	subaccount	not-implemented		
+management-subaccount-detachpolicyfromgroup	subaccount	not-implemented		
+management-subaccount-detachpolicyfromrole	subaccount	implemented	subaccount role-policy-rm	
+management-subaccount-detachpolicyfromsubaccount	subaccount	implemented	subaccount policy-rm	
+management-subaccount-detachsubaccountfromgroup	subaccount	not-implemented		
+management-subaccount-getaccesskey	subaccount	implemented	subaccount keys	
+management-subaccount-getaccessrule	subaccount	not-implemented		
+management-subaccount-getapiaccessrule	subaccount	not-implemented		
+management-subaccount-getgroup	subaccount	not-implemented		
+management-subaccount-getgroups	subaccount	implemented	subaccount groups	
+management-subaccount-getgrouptag	subaccount	not-implemented		
+management-subaccount-getidledisable	subaccount	not-implemented		
+management-subaccount-getlastaccesssummary	subaccount	not-implemented		
+management-subaccount-getloginalias	subaccount	not-implemented		
+management-subaccount-getpasswordexpirationdays	subaccount	not-implemented		
+management-subaccount-getpolicies	subaccount	implemented	subaccount policies	정책 이름→policyId 해석도 이 API 를 쓴다. 관리형 정책이 수백 개라 이름 검색을 권한다
+management-subaccount-getpolicy	subaccount	not-implemented		
+management-subaccount-getpolicyresources	subaccount	not-implemented		
+management-subaccount-getpolicytag	subaccount	not-implemented		
+management-subaccount-getrole	subaccount	implemented	subaccount role-get	
+management-subaccount-getroles	subaccount	implemented	subaccount roles	role 이름→roleNo 해석도 이 API 를 쓴다
+management-subaccount-getroletag	subaccount	not-implemented		
+management-subaccount-getsessionexpirationtime	subaccount	not-implemented		
+management-subaccount-getsubaccount	subaccount	implemented	subaccount get	
+management-subaccount-getsubaccountidno	subaccount	not-implemented		
+management-subaccount-getsubaccounts	subaccount	implemented	subaccount list	loginId→subAccountId 해석도 searchColumn/searchWord 로 이 API 를 쓴다. page 는 0-base
+management-subaccount-gettag	subaccount	not-implemented		
+management-subaccount-gettargetaccount	subaccount	not-implemented		
+management-subaccount-getuserdetail	subaccount	not-implemented		
+management-subaccount-postidledisable	subaccount	not-implemented		
+management-subaccount-postpasswordexpirationdays	subaccount	not-implemented		
+management-subaccount-postsessionexpirationtime	subaccount	not-implemented		
+management-subaccount-putaccessrule	subaccount	not-implemented		
+management-subaccount-putapiaccessrule	subaccount	not-implemented		
+management-subaccount-putgroup	subaccount	not-implemented		
+management-subaccount-putloginalias	subaccount	not-implemented		
+management-subaccount-putpassword	subaccount	not-implemented		
+management-subaccount-putsubaccount	subaccount	not-implemented		
+management-subaccount-removegrouptag	subaccount	not-implemented		
+management-subaccount-removepolicytag	subaccount	not-implemented		
+management-subaccount-removeroletag	subaccount	not-implemented		
+management-subaccount-removetag	subaccount	not-implemented		
+management-subaccount-suspendkey	subaccount	implemented	subaccount key-enable / key-disable	같은 PUT 에 active 만 다르다
+management-subaccount-suspendrole	subaccount	implemented	subaccount role-enable / role-disable	상태는 바디가 아니라 쿼리 active 다. 문서 URI 에는 /api/v1/roles 와 /{roleNo} 사이에 U+200B 가 박혀 있다
+management-subaccount-suspendroles	subaccount	not-implemented		
+management-subaccount-switchablerole-delete	subaccount	not-implemented		
+management-subaccount-switchablerole-get	subaccount	not-implemented		
+management-subaccount-switchablerole-post	subaccount	not-implemented		
+management-subaccount-switchablerole-put	subaccount	not-implemented		
+management-subaccount-updatepolicy	subaccount	not-implemented		
+management-subaccount-updaterole	subaccount	not-implemented		
+management-subaccount-validatepolicy	subaccount	not-implemented		
+networking-vpc-natgateway-createnatgatewayinstance	vpc	not-implemented		
+networking-vpc-natgateway-deletenatgatewayinstance	vpc	not-implemented		
+networking-vpc-natgateway-getnatgatewayinstancedetail	vpc	not-implemented		
+networking-vpc-natgateway-getnatgatewayinstancelist	vpc	not-implemented		
+networking-vpc-natgateway-setnatgatewaydescription	vpc	not-implemented		
+networking-vpc-networkacl-addnetworkaclinboundrule	vpc	not-implemented		
+networking-vpc-networkacl-addnetworkacloutboundrule	vpc	not-implemented		
+networking-vpc-networkacl-createnetworkacl	vpc	not-implemented		
+networking-vpc-networkacl-createnetworkacldenyallowgroup	vpc	not-implemented		
+networking-vpc-networkacl-deletenetworkacl	vpc	not-implemented		
+networking-vpc-networkacl-deletenetworkacldenyallowgroup	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkacldenyallowgroupdetail	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkacldenyallowgrouplist	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkacldetail	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkacllist	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkaclrulelist	vpc	not-implemented		
+networking-vpc-networkacl-removenetworkaclinboundrule	vpc	not-implemented		
+networking-vpc-networkacl-removenetworkacloutboundrule	vpc	not-implemented		
+networking-vpc-networkacl-setnetworkacldenyallowgroupdescription	vpc	not-implemented		
+networking-vpc-networkacl-setnetworkacldenyallowgroupiplist	vpc	not-implemented		
+networking-vpc-networkacl-setnetworkacldescription	vpc	not-implemented		
+networking-vpc-networkacl-setsubnetnetworkacl	vpc	not-implemented		
+networking-vpc-routetable-addroute	vpc	not-implemented		
+networking-vpc-routetable-addroutetablesubnet	vpc	not-implemented		
+networking-vpc-routetable-createroutetable	vpc	not-implemented		
+networking-vpc-routetable-deleteroutetable	vpc	not-implemented		
+networking-vpc-routetable-getroutelist	vpc	not-implemented		
+networking-vpc-routetable-getroutetabledetail	vpc	not-implemented		
+networking-vpc-routetable-getroutetablelist	vpc	not-implemented		
+networking-vpc-routetable-getroutetablesubnetlist	vpc	not-implemented		
+networking-vpc-routetable-removeroute	vpc	not-implemented		
+networking-vpc-routetable-removeroutetablesubnet	vpc	not-implemented		
+networking-vpc-routetable-setroutetabledescription	vpc	not-implemented		
+networking-vpc-subnetmanagement-createsubnet	vpc	not-implemented		
+networking-vpc-subnetmanagement-deletesubnet	vpc	not-implemented		
+networking-vpc-subnetmanagement-getsubnetdetail	vpc	not-implemented		
+networking-vpc-subnetmanagement-getsubnetlist	vpc	implemented	vpc list	VPC 마다 한 번씩 호출해 subnetList 로 중첩한다
+networking-vpc-vpcmanagement-createvpc	vpc	not-implemented		
+networking-vpc-vpcmanagement-deletevpc	vpc	not-implemented		
+networking-vpc-vpcmanagement-getvpcdetail	vpc	not-implemented		
+networking-vpc-vpcmanagement-getvpclist	vpc	implemented	vpc list	
+networking-vpc-vpcpeering-acceptorrejectvpcpeering	vpc	not-implemented		
+networking-vpc-vpcpeering-createvpcpeeringinstance	vpc	not-implemented		
+networking-vpc-vpcpeering-deletevpcpeeringinstance	vpc	not-implemented		
+networking-vpc-vpcpeering-getvpcpeeringinstancedetail	vpc	not-implemented		
+networking-vpc-vpcpeering-getvpcpeeringinstancelist	vpc	not-implemented		
+networking-vpc-vpcpeering-setvpcpeeringdescription	vpc	not-implemented		
+nks-addsubnet	nks	not-implemented		
+nks-clusterauditlog	nks	not-implemented		
+nks-createaccessentry	nks	not-implemented		
+nks-createcluster	nks	not-implemented		
+nks-createnodepool	nks	not-implemented		
+nks-deleteaccessentry	nks	not-implemented		
+nks-deleteaddon	nks	not-implemented		
+nks-deletecluster	nks	not-implemented		
+nks-deletenodepool	nks	not-implemented		
+nks-deleteworkernode	nks	not-implemented		
+nks-getaccessentry	nks	not-implemented		
+nks-getaccessentrylist	nks	not-implemented		
+nks-getaddonconfig	nks	not-implemented		
+nks-getaddonconfiglist	nks	not-implemented		
+nks-getaddonconfigversion	nks	not-implemented		
+nks-getcluster	nks	implemented	nks get	
+nks-getclusteraddon	nks	not-implemented		
+nks-getclusteraddonlist	nks	not-implemented		
+nks-getclusterlist	nks	implemented	nks list	cluster 이름→uuid 해석도 이 API 를 훑는다
+nks-getipacl	nks	not-implemented		
+nks-getoidc	nks	not-implemented		
+nks-getworkernode	nks	implemented	nks nodes	
+nks-installaddon	nks	not-implemented		
+nks-lbsubnet	nks	not-implemented		
+nks-patchipacl	nks	not-implemented		
+nks-patchoidc	nks	not-implemented		
+nks-returnprotection	nks	not-implemented		
+nks-updateaccessentry	nks	not-implemented		
+nks-updateaddon	nks	not-implemented		
+nks-updateauthtype	nks	not-implemented		
+nks-updatekubeconfig	nks	not-implemented		
+nks-updatenodepool	nks	not-implemented		
+nks-updatenodepoollabel	nks	not-implemented		
+nks-updatenodepoolsubnet	nks	not-implemented		
+nks-updatenodepooltaint	nks	not-implemented		
+nks-updatesecretencryption	nks	not-implemented		
+nks-upgrade	nks	not-implemented		
+nks-upgradenodepool	nks	not-implemented		
+nks-viewk8sversion	nks	implemented	nks versions	문서 KR URI 는 /option/version/option/version 으로 세그먼트가 중복돼 있다(오타). 구현은 /option/version — 실호출로 확인했다
+nks-viewkubeconfig	nks	implemented	nks kubeconfig	IAM 인증 클러스터는 users 섹션 없는 뼈대가 온다. 문서는 조회 불가라고 적었지만 실측은 200 이다
+nks-viewnodepool	nks	implemented	nks nodepools	클러스터의 hypervisorCode 를 쿼리로 넘긴다 — 기본값이 XEN 이라 KVM 클러스터는 빈 목록이 온다
+nks-viewserverimage	nks	not-implemented		
+nks-viewserverspec	nks	not-implemented		
+profile-create	edge	not-implemented		
+profile-delete	edge	not-implemented		
+profile-duplication-check	edge	not-implemented		
+profile-listing	edge	implemented	edge profiles	
+profile-rename	edge	not-implemented		
+purge-request	edge	implemented	edge purge	요청 형태만 테스트로 고정. 실호출 미검증 — 실제로 캐시를 비운다. purgeType 은 대상 형식에서 판별한다
+purge-request-info	edge	implemented	edge purge-status	
+secretmanager-add-pending-stage	secret	out-of-scope		교체 Cloud Function 이 jobToken 으로 호출하는 콜백이다. 운영자 CLI 가 부를 API 가 아니다
+secretmanager-cancel-rotation-job	secret	not-implemented		
+secretmanager-cancelsecretdeletion	secret	implemented	secret rm-cancel	ENABLE 이 아니라 DISABLE 로 복구된다
+secretmanager-complete-rotation-job	secret	out-of-scope		교체 Cloud Function 콜백
+secretmanager-createsecret	secret	partial	secret create	BASIC / autoRotationYN=N / protectionKeyType=DEFAULT / kmsBoundaryType=ISOLATED 고정. 자동 교체·사용자 관리 키는 트리거와 KMS 키 선행 준비가 필요해 범위 밖
+secretmanager-delete-rotation-trigger	secret	not-implemented		
+secretmanager-deletesecret	secret	not-implemented		
+secretmanager-disable-auto-rotation	secret	not-implemented		
+secretmanager-disablesecret	secret	implemented	secret disable	
+secretmanager-enable-auto-rotation	secret	not-implemented		
+secretmanager-enablesecret	secret	implemented	secret enable	
+secretmanager-execute-rotation-job	secret	not-implemented		
+secretmanager-fail-rotation-job	secret	out-of-scope		교체 Cloud Function 콜백
+secretmanager-generate-random-secret	secret	out-of-scope		교체 Cloud Function 콜백
+secretmanager-getprotectionkeylist	secret	not-implemented		
+secretmanager-getsecretdetail	secret	implemented	secret get	
+secretmanager-getsecretlist	secret	implemented	secret list	이름→secretId 해석도 이 API 를 훑는다. 문서 예시의 pageNo=0 은 400 이라 1-base 로 호출한다
+secretmanager-getsecretlogs	secret	not-implemented		
+secretmanager-getsecretstagevalue	secret	not-implemented		
+secretmanager-getsecretvalue	secret	implemented	secret value	ACTIVE 스테이지만 출력한다. 값을 노출하는 유일한 커맨드
+secretmanager-gettriggerlist	secret	not-implemented		
+secretmanager-requestsecretdeletion	secret	implemented	secret rm	
+secretmanager-retry-rotation-job	secret	not-implemented		
+secretmanager-rollback-rotation-job	secret	not-implemented		
+secretmanager-start-rotation-job	secret	out-of-scope		교체 Cloud Function 콜백
+secretmanager-update-pending-stage	secret	out-of-scope		교체 Cloud Function 콜백
+secretmanager-update-rotation-period	secret	not-implemented		
+secretmanager-update-rotation-trigger	secret	not-implemented		
+secretmanager-update-secret-stage-value	secret	partial	secret set	ACTIVE 스테이지만 쓴다. 다른 스테이지는 미구현
+secretmanager-updateprotectionkey	secret	not-implemented		
+secretmanager-updatesecretmemo	secret	implemented	secret memo	
+secretmanager-updatesecretvalue	secret	out-of-scope		요청 바디에 없는 스테이지를 삭제한다. previous(롤백 자산)와 pending(진행 중인 교체 상태)이 날아가므로 스테이지 단위 API 를 쓴다

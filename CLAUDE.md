@@ -17,6 +17,17 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
   않은 필드가 조용히 사라지는데 `--json` 은 응답 원문을 흘리는 계약이다. 변이는 반대로
   구조체가 비밀 누출을 타입으로 막는다.
 
+## 어떤 API 가 빠져 있나
+
+`docs/api-coverage/` 가 공식 문서 대조표다. `go run ./tools/apicheck report` 로 현황을,
+`check` 로 문서 변경을 본다. 절차는 `docs/api-coverage/README.md`.
+
+변경 감지 기준선 `inventory.tsv` 는 **커밋하지 않는다** — 문서에서 뽑은 제목·URI 가 들어가기
+때문이다(약관 제26조⑫). 처음 받았으면 `sync -full -cache <dir>` 로 만든다.
+
+새 API 를 붙이거나 문서 변경을 반영했으면 `coverage.tsv` 의 해당 행도 함께 고친다 —
+`unclassified` 가 남아 있으면 `check` 가 실패한다.
+
 ## 서비스 추가 절차
 
 **`docs/adding-a-service.md` 를 열고 그대로 따른다.** 공식 문서 확보 방법(`.md` 엔드포인트,
@@ -57,6 +68,10 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 - `cobra.ExactArgs` 류로 인자 개수 검증 — 메시지가 `accepts 2 arg(s)` 로 바뀐다.
   `spec{min, max}` 가 `usage: ncp <line>` 을 낸다
 - `.env` 나 실제 키를 커밋 — `.gitignore` 로 막혀 있지만 `git add -f` 로 뚫지 말 것
+- 대조표(`docs/api-coverage/`)를 문서와 다르게 손으로 고치기 — `slug`/`service`/`digest` 는
+  `sync` 의 생성물이다. 문서가 틀렸다고 판단했으면 `coverage.tsv` 의 `note` 에 근거를 적는다
+- `inventory.tsv` 를 `git add -f` 로 커밋 — 공식 문서에서 뽑은 내용이라 재배포 대상이 아니다
+- 공식 문서의 설명 문장을 이 repo 문서에 전재 — 사실(host·URI·오타)을 서술하고 원문은 링크한다
 - 문서에 사용자별 절대경로 기재 — repo-relative로 쓴다
 
 ## 검증
