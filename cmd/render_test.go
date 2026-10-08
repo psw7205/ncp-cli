@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -606,4 +607,59 @@ func TestGroupedMatchesIntlNumberFormat(t *testing.T) {
 			t.Errorf("grouped(%v, %d) = %q, want %q", tc.f, tc.frac, got, tc.want)
 		}
 	}
+}
+
+func TestRenderDemandCosts(t *testing.T) {
+	d := obj(t, `{"demandMonth":"202609","demandNo":"100000001","useAmount":1321920,"totalDemandAmount":0,
+		"isPaidUp":true,"payCurrency":{"code":"KRW","codeName":"South Korea Won"}}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderDemandCosts(w, []map[string]any{d}) }),
+		"202609 use=1,321,920 total=0 KRW paid demandNo=100000001")
+	wantLines(t, render(func(w *bytes.Buffer) { renderDemandCosts(w, nil) }), "(청구 내역 없음)")
+}
+
+// 월마다 사용 금액 큰 순으로 내고 0원 항목은 사람 출력에서만 생략한다.
+func TestRenderProductDemandCosts(t *testing.T) {
+	product := func(code string, use, demand int, month string) map[string]any {
+		return obj(t, fmt.Sprintf(`{"demandMonth":%q,"productDemandType":{"code":%q,"codeName":"%s name","regionCode":""},
+			"useAmount":%d,"demandAmount":%d,"payCurrency":{"code":"KRW"}}`, month, code, code, use, demand))
+	}
+	rows := []map[string]any{
+		product("BST", 7470, 0, "202609"), product("CF", 0, 0, "202609"),
+		product("ACEYE", 866400, 0, "202609"), product("SVR", 0, 10, "202608"),
+	}
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderProductDemandCosts(w, rows) }),
+		"202608 (1/1)",
+		"             0  demand=10  SVR name (SVR)",
+		"202609 (2/3)",
+		"       866,400  demand=0  ACEYE name (ACEYE)",
+		"         7,470  demand=0  BST name (BST)",
+	)
+}
+
+func usageRow(t *testing.T, contractNo, kind, name string, qty float64, metering, unit string) map[string]any {
+	return obj(t, fmt.Sprintf(`{"contract":{"contractNo":%q,"instanceName":%q},
+		"contractProduct":{"instanceNo":"9%s","productItemKind":{"code":%q}},
+		"usage":{"meteringType":{"code":%q,"codeName":%q},"userUsageQuantity":%v,"userUnit":{"codeName":%q}}}`,
+		contractNo, name, contractNo, kind, metering, metering, qty, unit))
+}
+
+// 계약 × 과금 항목별로 기간 합계를 내고 0 은 버린다.
+func TestRenderDailyUsageSumsPerContractAndMetering(t *testing.T) {
+	rows := []map[string]any{
+		usageRow(t, "1", "BST", "vol", 24, "Block Storage Usage", "Hour(s)"),
+		usageRow(t, "1", "BST", "vol", 24, "Block Storage Usage", "Hour(s)"),
+		usageRow(t, "1", "BST", "vol", 24, "Snapshot", "Hour(s)"),
+		usageRow(t, "2", "ACEYE", "proj", 2.22, "Space Storage", "GB/Month"),
+		usageRow(t, "3", "BST", "vol", 0, "Block Storage Usage", "Hour(s)"),
+	}
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderDailyUsage(w, rows) }),
+		"ACEYE      proj (92)  Space Storage  2.22 GB/Month  days=1",
+		"BST        vol (91)  Block Storage Usage  48 Hour(s)  days=2",
+		"BST        vol (91)  Snapshot  24 Hour(s)  days=1",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) { renderDailyUsage(w, rows[4:]) }),
+		"(사용량 없음 — 원본 1건 모두 0)")
 }

@@ -55,6 +55,8 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 - Secret Manager 값 변경에 `PUT /values` 사용 — **요청 바디에 없는 스테이지를 삭제한다.**
   `previous`(롤백 자산)와 `pending`(진행 중인 교체 상태)이 날아간다. `PUT /values/active` 를 쓴다
 - 한 서비스의 봉투 언랩을 다른 서비스에 복사 — 계열마다 다르다. 표는 `docs/auth.md` §응답 봉투
+- 4xx + 서비스 고유 실패 본문(Billing `responseError` 등)을 `checkEnvelope()` 뒤에서 검사 — 그 함수가
+  HTTP 실패를 먼저 확정해 `HTTP 400 — <원문>` 으로 뭉갠다. `gatewayError()` 와 `httpFailure()` 사이에 끼운다
 - 페이지네이션 규약 복사 — Secret Manager 는 `pageNo` 1-base, Sub Account 는 `page` 0-base 다
 - 커맨드에서 stdout 에 직접 쓰기 — 출력 분기는 `internal/output` 의 `Emit` 한 곳뿐이다.
   우회하면 `--json` stdout 에 사람용 텍스트가 섞여 파서가 깨진다
