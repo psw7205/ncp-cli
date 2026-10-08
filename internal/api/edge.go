@@ -303,3 +303,59 @@ type purgeBody struct {
 type edgeBulkBody struct {
 	Edges []int64 `json:"edges"`
 }
+
+// ResolveWithProfile — 통계 경로는 `/statistics/{profileId}/{edgeId}` 라 엣지 아이디만으로는 부를 수
+// 없다. 이름이면 목록에 profileId 가 같이 오고, 아이디면 상세 조회로 얻는다.
+func (s *Edge) ResolveWithProfile(ctx context.Context, ref string) (id, profileID string, err error) {
+	if ref == "" {
+		return "", "", errors.New("edge name 또는 edgeId 가 필요하다")
+	}
+	if LooksLikeEdgeID(ref) {
+		d, err := s.Get(ctx, ref)
+		if err != nil {
+			return "", "", err
+		}
+		return ref, Str(d, "profileId"), nil
+	}
+	edges, err := s.AllEdges(ctx, "")
+	if err != nil {
+		return "", "", err
+	}
+	if id, err = PickEdgeID(edges, ref); err != nil {
+		return "", "", err
+	}
+	for _, e := range edges {
+		if Str(e, "id") == id {
+			profileID = Str(e, "profileId")
+			break
+		}
+	}
+	return id, profileID, nil
+}
+
+const edgeStatsMaxAge = 730 * Day
+
+// EdgeStatsWindow — 730일보다 오래된 dateFrom 은 에러가 아니라 조용히 잘려 빈 통계가 온다(실호출
+// 확인). 왕복 전에 거부한다. dateTo 가 미래인 것은 서버가 받아들이고 현재까지만 채운다.
+func EdgeStatsWindow(start, end, now time.Time) (dateFrom, dateTo string, err error) {
+	if now.Sub(start) > edgeStatsMaxAge {
+		return "", "", fmt.Errorf("통계는 %d일 전까지만 조회할 수 있다: %s", int(edgeStatsMaxAge/Day), ISOSeconds(start))
+	}
+	return ISOSeconds(start), ISOSeconds(end), nil
+}
+
+// Stats 는 기간 합계와 시계열을 담은 result 를 그대로 준다. 날짜만 있는 dateFrom 은 서버가 0040 으로
+// 거부하므로 EdgeStatsWindow 를 거친 값을 넘긴다.
+func (s *Edge) Stats(ctx context.Context, profileID, id, dateFrom, dateTo string) (map[string]any, error) {
+	path := "/api/v1/statistics/" + encodeURIComponent(profileID) + "/" + encodeURIComponent(id) +
+		"?dateFrom=" + encodeURIComponent(dateFrom) + "&dateTo=" + encodeURIComponent(dateTo)
+	v, err := s.call(ctx, "GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("엣지 통계 응답이 객체가 아니다: %s", truncate(AsStr(v), 200))
+	}
+	return m, nil
+}

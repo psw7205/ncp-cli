@@ -47,16 +47,33 @@ func (e *HTTPError) Error() string {
 // 검사 순서가 계약이다. NCP 는 200 본문에도 error 를 실어 보내고 4xx 일 때도 본문 error 가
 // 원문 text 보다 구체적이다 — 뒤집으면 4xx + error 케이스가 'HTTP 401 — <원문>' 으로 뭉개진다.
 func checkEnvelope(r *Response) error {
-	if m, ok := r.JSON.(map[string]any); ok {
-		if e := Obj(m, "error"); e != nil {
-			return &APIError{
-				Code:    Str(e, "errorCode"),
-				Message: Str(e, "message"),
-				Details: Str(e, "details"),
-				Raw:     compact(e),
-			}
-		}
+	if err := gatewayError(r); err != nil {
+		return err
 	}
+	return httpFailure(r)
+}
+
+// gatewayError 와 httpFailure 는 checkEnvelope 의 두 단계다. 실패를 4xx + 서비스 고유 본문으로
+// 보내는 서비스(billing 의 responseError, insight 의 msg, logs 의 code)는 그 검사를 둘 사이에
+// 끼워야 한다 — checkEnvelope 를 먼저 부르면 그 본문이 'HTTP 400 — <원문>' 으로 뭉개진다.
+func gatewayError(r *Response) error {
+	m, ok := r.JSON.(map[string]any)
+	if !ok {
+		return nil
+	}
+	e := Obj(m, "error")
+	if e == nil {
+		return nil
+	}
+	return &APIError{
+		Code:    Str(e, "errorCode"),
+		Message: Str(e, "message"),
+		Details: Str(e, "details"),
+		Raw:     compact(e),
+	}
+}
+
+func httpFailure(r *Response) error {
 	if !r.OK || r.JSON == nil {
 		return &HTTPError{Status: r.Status, Text: r.Text}
 	}

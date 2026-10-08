@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -89,3 +90,64 @@ func tsISO(m map[string]any, path ...string) string {
 	}
 	return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z")
 }
+
+// printable 은 외부에서 온 문자열(로그 본문 등)의 제어문자를 보이는 형태로 바꾼다. ESC 시퀀스는
+// 터미널 제목·클립보드를 조작할 수 있고, 줄바꿈은 가짜 출력 줄을 끼워 넣는다. 탭은 둔다.
+// --json 은 인코더가 이미 이스케이프하므로 render 안에서만 쓴다.
+func printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteRune(r)
+		case r < 0x20, r >= 0x7f && r <= 0x9f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// grouped 는 Intl.NumberFormat('en-US', { maximumFractionDigits }) 다 — 천 단위 쉼표, 소수부는
+// 최대 maxFrac 자리에서 끝의 0 을 지운다.
+func grouped(f float64, maxFrac int) string {
+	s := strconv.FormatFloat(f, 'f', maxFrac, 64)
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	}
+	sign := ""
+	if rest, ok := strings.CutPrefix(s, "-"); ok {
+		sign, s = "-", rest
+	}
+	if s == "0" {
+		sign = ""
+	}
+	intPart, frac, hasFrac := strings.Cut(s, ".")
+	var b strings.Builder
+	for i, c := range intPart {
+		if i > 0 && (len(intPart)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(c)
+	}
+	if hasFrac {
+		b.WriteString("." + frac)
+	}
+	return sign + b.String()
+}
+
+// num 은 정수면 그대로, 아니면 소수 둘째 자리까지 낸다 — 지표 값 표기다.
+func num(f float64) string {
+	if f == math.Trunc(f) {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return strconv.FormatFloat(f, 'f', 2, 64)
+}
+
+// msISO 는 Unix ms 를 초 단위 ISO 로 낸다. 통계·로그 시각 표기다.
+func msISO(ms float64) string { return api.ISOSeconds(time.UnixMilli(int64(ms))) }

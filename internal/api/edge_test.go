@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Akamai 공식 구현(akamai/EdgeAuth-Token-Python 의 cms_edgeauth.py)을 실제로 실행해 받은
 // 출력이다. 엣지 인증 토큰이 틀리면 전량 403 이고 서명 오류와 구분되지 않으므로, 규격 이탈을
@@ -308,4 +311,59 @@ func TestEdgeResolveRequiresRef(t *testing.T) {
 	if len(h.calls) != 0 {
 		t.Errorf("요청 전에 거부해야 한다: %v", h.tails())
 	}
+}
+
+// ── 통계 ────────────────────────────────────────────────────────────────────
+
+func TestEdgeStatsWindow(t *testing.T) {
+	now := time.Date(2026, 10, 7, 8, 0, 0, 123e6, time.UTC)
+
+	from, to, err := EdgeStatsWindow(now.Add(-24*time.Hour), now, now)
+	if err != nil || from != "2026-10-06T08:00:00Z" || to != "2026-10-07T08:00:00Z" {
+		t.Errorf("24h: %s .. %s, %v", from, to, err)
+	}
+	// 730일보다 오래된 dateFrom 은 서버가 에러 없이 잘라 빈 통계를 준다
+	_, _, err = EdgeStatsWindow(now.Add(-731*Day), now, now)
+	wantErr(t, err, "730일")
+	if _, _, err := EdgeStatsWindow(now.Add(-730*Day), now, now); err != nil {
+		t.Errorf("730d 는 통과해야 한다: %v", err)
+	}
+}
+
+var testStats = map[string]any{"dateFrom": "2026-10-06T00:00:00Z", "interval": 300}
+
+func TestEdgeStatsByNameUsesListedProfileID(t *testing.T) {
+	h := newHarness(t, testProfiles, edgeEnvelope([]any{testEdge}), edgeEnvelope(testStats))
+
+	svc := h.edge()
+	id, profileID, err := svc.ResolveWithProfile(t.Context(), "cdn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Stats(t.Context(), profileID, id, "2026-10-06T00:00:00Z", "2026-10-07T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /api/v1/profiles",
+		"GET /api/v1/profiles/501/cdn-edges",
+		"GET /api/v1/statistics/501/1001?dateFrom=2026-10-06T00%3A00%3A00Z&dateTo=2026-10-07T00%3A00%3A00Z",
+	)
+	if Str(got, "interval") != "300" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestEdgeStatsByIDReadsProfileFromDetail(t *testing.T) {
+	h := newHarness(t, edgeEnvelope(map[string]any{"edgeName": "cdn", "profileId": 501}), edgeEnvelope(testStats))
+
+	svc := h.edge()
+	id, profileID, err := svc.ResolveWithProfile(t.Context(), "1001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Stats(t.Context(), profileID, id, "a", "b"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/cdn-edges/1001", "GET /api/v1/statistics/501/1001?dateFrom=a&dateTo=b")
 }

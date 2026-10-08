@@ -87,6 +87,7 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만
 ./ncp edge purge cdn '/static/*.png'            # 유형을 대상 형식에서 판별
 ./ncp edge sign cdn '/img/*' 600                # 서명 URL 토큰
+./ncp edge stats cdn 7d                         # 요청·트래픽·오프로드 (기간은 ISO 8601 또는 24h·7d)
 ./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
 ./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
 ```

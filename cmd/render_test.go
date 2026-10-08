@@ -567,3 +567,43 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderEdgeStats(t *testing.T) {
+	st := obj(t, `{"dateFrom":"2026-10-06T00:00:00Z","dateTo":"2026-10-07T00:00:00Z","interval":300,
+		"hitsTotal":{"offload":{"value":99.34},"edgeHits":{"value":455},"originShieldHits":{"value":0},
+			"originHits":{"value":3},"errorHits":{"value":2}},
+		"bytesTotal":{"offload":{"value":86.59},"edgeBytes":{"value":36858567},"originShieldBytes":{"value":0},
+			"originBytes":{"value":4941394},"edgeBps":{"value":1133.67,"max":140409.04,"maxDate":"2026-10-06T00:25:00Z"}},
+		"responseSegments":[{"responseCode":"2xx","edgeHits":455,"originHits":3},{"responseCode":"4xx","edgeHits":2,"originHits":0}],
+		"trafficSegments":[],"statistics":[{"time":"2026-10-06T00:00:00Z","edgeHits":0}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeStats(w, st) }),
+		"period    2026-10-06T00:00:00Z .. 2026-10-07T00:00:00Z (300s 간격, 1구간)",
+		"requests  edge=455 origin=3 shield=0 error=2 offload avg=99.3%",
+		"traffic   edge=35.2 MiB origin=4.7 MiB shield=0 B offload avg=86.6%",
+		"bandwidth edge avg=1.1 kbps peak=140.4 kbps (2026-10-06T00:25:00Z)",
+		"status    2xx=455 4xx=2 (edge 응답 수)",
+	)
+}
+
+func TestPrintableEscapesControlCharacters(t *testing.T) {
+	evil := "ok\x1b]52;c;cHduZWQ=\x07\nFAKE line\ttab\r\u009b한글"
+	if got, want := printable(evil), `ok\x1b]52;c;cHduZWQ=\x07\nFAKE line`+"\t"+`tab\r\x9b한글`; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestGroupedMatchesIntlNumberFormat(t *testing.T) {
+	for _, tc := range []struct {
+		f    float64
+		frac int
+		want string
+	}{
+		{1321920, 3, "1,321,920"}, {0, 3, "0"}, {866400, 3, "866,400"}, {999, 3, "999"},
+		{2.22, 2, "2.22"}, {1234.5, 2, "1,234.5"}, {48, 2, "48"}, {-1234567.891, 2, "-1,234,567.89"},
+	} {
+		if got := grouped(tc.f, tc.frac); got != tc.want {
+			t.Errorf("grouped(%v, %d) = %q, want %q", tc.f, tc.frac, got, tc.want)
+		}
+	}
+}

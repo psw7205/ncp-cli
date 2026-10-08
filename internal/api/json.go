@@ -45,6 +45,21 @@ func AsStr(v any) string {
 	}
 }
 
+// Num 은 경로의 숫자를 float64 로 준다. 누락·null·숫자가 아닌 값은 0 이다.
+func Num(m map[string]any, path ...string) float64 { return AsNum(At(m, path...)) }
+
+func AsNum(v any) float64 {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return 0
+	}
+	return f
+}
+
 func Obj(m map[string]any, path ...string) map[string]any {
 	o, _ := At(m, path...).(map[string]any)
 	return o

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ func newEdge(app *App) *cobra.Command {
 		})
 	}
 
-	return service("edge", "Global Edge — 엣지 조회·퍼지·서명 URL·기동/정지",
+	return service("edge", "Global Edge — 엣지 조회·통계·퍼지·서명 URL·기동/정지",
 		leaf(spec{line: "edge profiles", describe: "프로필 목록 — 엣지 목록 조회의 진입점", min: 0, max: 0},
 			func(c *cobra.Command, _ []string) error {
 				profiles, err := edge().Profiles(c.Context())
@@ -92,6 +93,28 @@ func newEdge(app *App) *cobra.Command {
 
 		leaf(spec{line: "edge sign <name|id> <acl> [seconds]", describe: "서명 URL 토큰 발급 (기본 1시간) — GLOBAL_EDGE_SECRET_KEY 필요", min: 2, max: 3},
 			func(c *cobra.Command, args []string) error { return runEdgeSign(app, c, args) }),
+
+		leaf(spec{line: "edge stats <name|id> [from] [to]", describe: "요청·트래픽·오프로드·응답코드 통계 — 기본 최근 24h, 시각은 ISO 8601 또는 24h·7d", min: 0, max: 3},
+			func(c *cobra.Command, args []string) error {
+				now := time.Now()
+				start, end, err := timeWindow(arg(args, 1), arg(args, 2), "24h", now)
+				if err != nil {
+					return err
+				}
+				dateFrom, dateTo, err := api.EdgeStatsWindow(start, end, now)
+				if err != nil {
+					return err
+				}
+				id, profileID, err := edge().ResolveWithProfile(c.Context(), arg(args, 0))
+				if err != nil {
+					return err
+				}
+				st, err := edge().Stats(c.Context(), profileID, id, dateFrom, dateTo)
+				if err != nil {
+					return err
+				}
+				return app.emit(c, st, func(w io.Writer) { renderEdgeStats(w, st) })
+			}),
 
 		leaf(spec{line: "edge purge <name|id> [target...]", describe: "캐시 퍼지 — 대상 없으면 전체. 유형은 대상 형식에서 판별한다", min: 0, max: -1},
 			func(c *cobra.Command, args []string) error {
@@ -442,3 +465,62 @@ func renderPurgeStatus(w io.Writer, d map[string]any) {
 	}
 	r.put("source", api.Str(d, "purgeRequestSource"))
 }
+
+// renderEdgeStats — 집계 주기는 기간에 따라 서버가 정한다(24h 는 300초, 7일 이상은 3600초였다).
+// offload 는 문서상 구간별 평균이라 합계로 계산한 비율과 다르다(7일 조회에서 67.8% 대 97.9%).
+func renderEdgeStats(w io.Writer, st map[string]any) {
+	r := rows{w: w, width: 10}
+	h := api.Obj(st, "hitsTotal")
+	b := api.Obj(st, "bytesTotal")
+	count := func(m map[string]any, path ...string) string {
+		if api.At(m, path...) == nil {
+			return "0"
+		}
+		return api.Str(m, path...)
+	}
+
+	r.putf("period", "%s .. %s (%ss 간격, %d구간)",
+		api.Str(st, "dateFrom"), api.Str(st, "dateTo"), api.Str(st, "interval"), len(api.Arr(st, "statistics")))
+	r.putf("requests", "edge=%s origin=%s shield=%s error=%s offload avg=%s",
+		count(h, "edgeHits", "value"), count(h, "originHits", "value"),
+		count(h, "originShieldHits", "value"), count(h, "errorHits", "value"), pct(api.Num(h, "offload", "value")))
+	r.putf("traffic", "edge=%s origin=%s shield=%s offload avg=%s",
+		formatBytes(api.Num(b, "edgeBytes", "value")), formatBytes(api.Num(b, "originBytes", "value")),
+		formatBytes(api.Num(b, "originShieldBytes", "value")), pct(api.Num(b, "offload", "value")))
+	peak := ""
+	if api.Truthy(b, "edgeBps", "max") {
+		peak = " (" + api.Str(b, "edgeBps", "maxDate") + ")"
+	}
+	r.putf("bandwidth", "edge avg=%s peak=%s%s",
+		formatBps(api.Num(b, "edgeBps", "value")), formatBps(api.Num(b, "edgeBps", "max")), peak)
+
+	var codes []string
+	for _, seg := range api.Objs(st, "responseSegments") {
+		codes = append(codes, api.Str(seg, "responseCode")+"="+api.Str(seg, "edgeHits"))
+	}
+	if len(codes) > 0 {
+		r.put("status", strings.Join(codes, " ")+" (edge 응답 수)")
+	}
+}
+
+func formatBytes(n float64) string {
+	return scaleUnits(n, 1024, []string{"B", "KiB", "MiB", "GiB", "TiB"})
+}
+
+func formatBps(n float64) string {
+	return scaleUnits(n, 1000, []string{"bps", "kbps", "Mbps", "Gbps"})
+}
+
+func scaleUnits(v, base float64, units []string) string {
+	i := 0
+	for v >= base && i < len(units)-1 {
+		v /= base
+		i++
+	}
+	if i == 0 {
+		return strconv.FormatFloat(math.Round(v), 'f', 0, 64) + " " + units[0]
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64) + " " + units[i]
+}
+
+func pct(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) + "%" }
