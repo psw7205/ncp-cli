@@ -81,6 +81,7 @@ URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.g
 | NKS (Kubernetes Service) | `https://nks.apigw.ntruss.com` | 리전이 host 가 아니라 **URI path 에 박힌다** — KR `/vnks/v2`, 싱가포르 `/vnks/sgn-v2`, 일본 `/vnks/jpn-v2`. 응답은 래퍼 없는 REST |
 | Billing (Cost and Usage) | `https://billingapi.apigw.ntruss.com` | base path `/billing/v1` 은 pathWithQuery 에 붙인다. 청구 월·사용일은 KST 기준 |
 | Cloud Insight | `https://cw.apigw.ntruss.com` | base path `/cw_fea/real/cw/api`. 틀린 metric·dimension·보관 기간 밖 조회가 에러가 아니라 200 + `[]` 다 |
+| Cloud Log Analytics | `https://cloudloganalytics.apigw.ntruss.com` | 리전이 URI 에 박힌다 — `/api/{kr,sgn,jpn,uswn,den}-v1`. 시각은 **ms** 다 — 초로 보내면 에러 없이 0건이다. 서비스를 쓰지 않는 리전은 봉투 없이 201 + 빈 본문이다 |
 | Secret Manager (KR · KMS 격리 키) | `https://ocapi-kr.ncloud.com/secretmanager` | 기본값. **host 에 path 가 붙는다** — §함정 4 |
 | Secret Manager (KR · KMS 전역 키) | `https://secretmanager.apigw.ntruss.com` | 레거시. 신규 시크릿은 전역 키를 선택할 수 없다 |
 | Secret Manager (JPN) | `https://ocapi-jp.ncloud.com/secretmanager` | 격리 키만 지원 |
@@ -105,6 +106,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | NKS | 리소스 키 하나짜리 객체. 버전 조회만 맨몸 배열 | 없음 |
 | Billing | `{action}Response.{resource}List` (VPC 와 같다) | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Cloud Insight | 래퍼 없음. 배열 또는 객체 | 4xx + `{ code, msg }` (**HTTP 검사보다 먼저**) |
+| Cloud Log Analytics | `{ code, message, result }` — 성공은 `code: 0` | `code != 0` (400 으로도 온다 — **HTTP 검사보다 먼저**) |
 
 **검사 순서가 계약이다.** NCP 는 200 본문에도 `error` 를 실어 보내고, 4xx 일 때도 본문 `error` 가
 원문 text 보다 구체적이다. HTTP 상태를 먼저 보면 4xx + error 케이스가 `HTTP 401 — <원문>` 으로
@@ -118,6 +120,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Sub Account | `page=0` (`size=100`) | `isLast != false` |
 | Billing | `pageNo=1` (`pageSize=1000`, 0 은 906) | 빈 페이지 또는 누적 `>= totalRows` |
 | Cloud Insight 이벤트 | 바디 `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 누적 `>= totalRecords` |
+| Cloud Log Analytics 검색 | 바디 `pageNo=1` (`pageSize` 1~100, 총 1만 건 상한) | `isPaged == false` 또는 빈 페이지 |
 
 한쪽을 다른 쪽에 복사하면 첫 페이지를 두 번 읽거나 한 페이지를 빠뜨린다.
 

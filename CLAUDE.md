@@ -55,9 +55,10 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 - Secret Manager 값 변경에 `PUT /values` 사용 — **요청 바디에 없는 스테이지를 삭제한다.**
   `previous`(롤백 자산)와 `pending`(진행 중인 교체 상태)이 날아간다. `PUT /values/active` 를 쓴다
 - 한 서비스의 봉투 언랩을 다른 서비스에 복사 — 계열마다 다르다. 표는 `docs/auth.md` §응답 봉투
-- 4xx + 서비스 고유 실패 본문(Billing `responseError`, Cloud Insight `{ code, msg }` 등)을 `checkEnvelope()` 뒤에서 검사 — 그 함수가
+- 4xx + 서비스 고유 실패 본문(Billing `responseError`, Cloud Insight `{ code, msg }`, Cloud Log Analytics `code != 0`)을 `checkEnvelope()` 뒤에서 검사 — 그 함수가
   HTTP 실패를 먼저 확정해 `HTTP 400 — <원문>` 으로 뭉갠다. `gatewayError()` 와 `httpFailure()` 사이에 끼운다
-- 페이지네이션 규약 복사 — Secret Manager 는 `pageNo` 1-base, Sub Account 는 `page` 0-base 다
+- 페이지네이션 규약 복사 — Secret Manager 는 `pageNo` 1-base, Sub Account 는 `page` 0-base 다.
+  종료 판정도 서비스마다 다르다 (`docs/auth.md` §페이지네이션)
 - 커맨드에서 stdout 에 직접 쓰기 — 출력 분기는 `internal/output` 의 `Emit` 한 곳뿐이다.
   우회하면 `--json` stdout 에 사람용 텍스트가 섞여 파서가 깨진다
 - 응답 원문을 `--json` 페이로드로 그대로 흘리기 — 사람 출력이 감춘 비밀이 되살아난다.
@@ -69,6 +70,9 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
   `usage: ncp vpc <a | b>` 에 그대로 노출된다
 - `cobra.ExactArgs` 류로 인자 개수 검증 — 메시지가 `accepts 2 arg(s)` 로 바뀐다.
   `spec{min, max}` 가 `usage: ncp <line>` 을 낸다
+- 통계·로그 API 의 빈 결과를 "없음" 으로 믿기 — Cloud Insight 는 틀린 metric·dimension·보관 기간
+  밖 조회를, Cloud Log Analytics 는 초 단위 시각을, Global Edge 통계는 730일 초과 기간을 에러 없이
+  빈 결과로 돌려준다. 검증은 왕복 전에 한다 (`api.ValidateQuery`, `api.PickInterval`, `api.EdgeStatsWindow`)
 - `.env` 나 실제 키를 커밋 — `.gitignore` 로 막혀 있지만 `git add -f` 로 뚫지 말 것
 - 대조표(`docs/api-coverage/`)를 문서와 다르게 손으로 고치기 — `slug`/`service`/`digest` 는
   `sync` 의 생성물이다. 문서가 틀렸다고 판단했으면 `coverage.tsv` 의 `note` 에 근거를 적는다

@@ -42,7 +42,7 @@ cp .env.example .env       # NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY 입력
 |---|---|---|---|
 | `NCLOUD_ACCESS_KEY` | O | – | 모든 요청 서명 |
 | `NCLOUD_SECRET_KEY` | O | – | 모든 요청 서명 |
-| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks` base path |
+| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks`·`logs` base path |
 | `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` | `secret` host + base path |
 | `GLOBAL_EDGE_SECRET_KEY` | `edge sign` 만 | – | 서명 URL 토큰 HMAC 키 |
 | `NCP_ENV_FILE` | | – | 설정 파일 경로 명시 지정 |
@@ -90,6 +90,9 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ./ncp edge stats cdn 7d                         # 요청·트래픽·오프로드 (기간은 ISO 8601 또는 24h·7d)
 ./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
 ./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
+./ncp billing products 202608 202609            # 서비스별 청구 비용 (최대 3개월)
+./ncp insight query 'server(vpc)' avg_cpu_used_rto instanceNo=12345678 from=6h
+./ncp logs search q=error type=cdb_postgresql limit=50
 ```
 
 전체 목록은 `./ncp`.

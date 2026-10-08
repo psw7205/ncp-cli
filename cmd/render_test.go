@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ncp-cli/internal/api"
 )
 
 // 사람용 출력은 CI·스크립트가 읽을 수 있는 표면이라 함부로 바꾸지 않는다. 렌더러를 HTTP 와
@@ -733,4 +735,52 @@ func TestRenderInsightTopAndEvents(t *testing.T) {
 	)
 	wantLines(t, render(func(w *bytes.Buffer) { renderInsightEvents(w, nil, start, start.Add(time.Hour)) }),
 		"(2026-10-01T00:00:00Z .. 2026-10-01T01:00:00Z 이벤트 없음)")
+}
+
+func TestParseLogsOptions(t *testing.T) {
+	opts, err := parseLogsOptions([]string{"q=a=b", "type=x,y"})
+	if err != nil || opts["q"] != "a=b" || opts["type"] != "x,y" {
+		t.Errorf("opts=%v err=%v", opts, err)
+	}
+	for _, bad := range []string{"checkpoint", "instanceNo=1"} {
+		if _, err := parseLogsOptions([]string{bad}); err == nil || !strings.Contains(err.Error(), "q= type= from= to= interval= limit=") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+}
+
+func TestRenderLogsSearchEscapesControlCharacters(t *testing.T) {
+	evil := "ok\x1b]52;c;cHduZWQ=\x07\nFAKE line\ttab"
+	res := logsSearchResult{Total: 1, Logs: []map[string]any{
+		{"logTime": "1791372378953", "logType": "CDB_PostgreSQL", "servername": "db", "logDetail": evil},
+	}}
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsSearch(w, res, time.Time{}, time.Time{}) }),
+		`2026-10-07T11:26:18Z [CDB_PostgreSQL] db ok\x1b]52;c;cHduZWQ=\x07\nFAKE line`+"\t"+`tab`)
+	// --json 은 원문을 낸다 — 인코더가 이스케이프한다
+	if !strings.Contains(compactJSON(res), `"logDetail":"ok\u001b]52;c;cHduZWQ=\u0007\nFAKE line\ttab"`) {
+		t.Errorf("json = %s", compactJSON(res))
+	}
+
+	start := time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsSearch(w, logsSearchResult{}, start, start.Add(time.Hour)) }),
+		"(2026-10-07T00:00:00Z .. 2026-10-07T01:00:00Z 로그 없음)")
+}
+
+func TestRenderLogsSummaryAndCount(t *testing.T) {
+	chart := obj(t, `{"a":{"Cloud_Functions_actions":4,"CDB_PostgreSQL":24},"b":{"archive-001":24}}`)
+	res := logsSummary{Total: 57136, Recent: 2, ByType: api.Obj(chart, "a"), ByServer: api.Obj(chart, "b")}
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsSummary(w, res) }),
+		"total   57,136",
+		"recent  2",
+		"type    CDB_PostgreSQL 24",
+		"type    Cloud_Functions_actions 4",
+		"server  archive-001 24",
+	)
+
+	cnt := logsCount{From: "a", To: "b", Interval: "1h", Total: 48, Buckets: []logsBucket{{Time: "2026-10-06T11:30:00Z", Count: 20}}}
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsCount(w, cnt) }),
+		"a .. b (1h) total=48",
+		"2026-10-06T11:30:00Z  20",
+	)
 }

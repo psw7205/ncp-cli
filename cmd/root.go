@@ -74,6 +74,7 @@ func newRoot() *cobra.Command {
 		newNKS(app),
 		newBilling(app),
 		newInsight(app),
+		newLogs(app),
 	)
 	return root
 }
