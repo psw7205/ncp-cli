@@ -1,4 +1,33 @@
 slug	service	status	command	note
+analytics-cloudloganalytics-changeserverlogsetting-classic-server	logs	not-implemented		
+analytics-cloudloganalytics-changeserverlogsetting-vpc-server	logs	not-implemented		
+analytics-cloudloganalytics-deleteexportconfig	logs	not-implemented		
+analytics-cloudloganalytics-exportlogs	logs	not-implemented		
+analytics-cloudloganalytics-getbucketlist	logs	not-implemented		
+analytics-cloudloganalytics-getcapacity	logs	not-implemented		
+analytics-cloudloganalytics-getexportconfigs	logs	not-implemented		
+analytics-cloudloganalytics-getexporthistory	logs	not-implemented		
+analytics-cloudloganalytics-getlogstatus-classic-server	logs	not-implemented		
+analytics-cloudloganalytics-getlogstatus-period	logs	out-of-scope		버킷 라벨이 MM-dd 뿐이라 1h 버킷이 같은 라벨로 겹친다 — logs count 가 searchlogs 의 chartData(ms 타임스탬프)로 대신한다
+analytics-cloudloganalytics-getlogstatus-recent	logs	implemented	logs summary	
+analytics-cloudloganalytics-getlogstatus-total	logs	implemented	logs summary	로그 수가 천 단위 쉼표 문자열로 온다
+analytics-cloudloganalytics-getlogstatus-type	logs	implemented	logs summary	type=log_name, type=server 두 집계만 쓴다
+analytics-cloudloganalytics-getlogstatus-vpc-server	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-classic-baremetal	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-classic-mssql	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-classic-mysql	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-classic-server	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-baremetal	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-cdss	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-mongodb	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-mssql	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-mysql	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-nks	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-postgresql	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-server	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-ses	logs	not-implemented		
+analytics-cloudloganalytics-searchlogs	logs	implemented	logs search, logs count	시각은 ms 문자열이어야 한다 — 초로 보내면 에러 없이 0건(실호출 확인). logs count 는 chartData 를 쓴다
+analytics-cloudloganalytics-setexportconfig	logs	not-implemented		
 edge-activate	edge	implemented	edge start	요청 형태만 테스트로 고정. 실호출 미검증
 edge-create	edge	not-implemented		
 edge-delete	edge	implemented	edge rm	요청 형태만 테스트로 고정. 실호출 미검증 — 되돌릴 수 없다
@@ -16,6 +45,81 @@ edge-putcertificateslotidtls	edge	not-implemented
 edge-statistics-summary	edge	implemented	edge stats	730일보다 오래된 dateFrom 은 에러 없이 잘려 빈 통계가 온다(실호출 확인) — 왕복 전에 거부한다
 edge-status	edge	implemented	edge status	
 edge-stop	edge	implemented	edge stop	요청 형태만 테스트로 고정. 실호출 미검증 — 정지는 서비스를 끊는다
+management-cloudinsight-addfileplugin	insight	not-implemented		
+management-cloudinsight-addportplugin	insight	not-implemented		
+management-cloudinsight-addprocessplugin	insight	not-implemented		
+management-cloudinsight-copyrulegroup	insight	not-implemented		
+management-cloudinsight-createcustomresource	insight	not-implemented		
+management-cloudinsight-createcustomschema	insight	not-implemented		
+management-cloudinsight-createintegration	insight	not-implemented		
+management-cloudinsight-createmetricsgrp	insight	not-implemented		
+management-cloudinsight-createmonitorgrp	insight	not-implemented		
+management-cloudinsight-createpm	insight	not-implemented		
+management-cloudinsight-createruledirectly	insight	not-implemented		
+management-cloudinsight-createrulegroup	insight	not-implemented		
+management-cloudinsight-deletechema	insight	not-implemented		
+management-cloudinsight-deletecustomresource	insight	not-implemented		
+management-cloudinsight-deleteintegration	insight	not-implemented		
+management-cloudinsight-deletemetricgroupforce	insight	not-implemented		
+management-cloudinsight-deletemetricsgrp	insight	not-implemented		
+management-cloudinsight-deletemetricsgrpbyprodkeyandid	insight	not-implemented		
+management-cloudinsight-deletemonitorgroupforce	insight	not-implemented		
+management-cloudinsight-deletemonitorgrp	insight	not-implemented		
+management-cloudinsight-deletepm	insight	not-implemented		
+management-cloudinsight-deleterulegroup	insight	not-implemented		
+management-cloudinsight-deleterulegroupbyprodkeyandid	insight	not-implemented		
+management-cloudinsight-getallcustomresource	insight	not-implemented		
+management-cloudinsight-getallfileplugin	insight	not-implemented		
+management-cloudinsight-getallmonitorgrp	insight	not-implemented		
+management-cloudinsight-getallportplugin	insight	not-implemented		
+management-cloudinsight-getallprocessplugin	insight	not-implemented		
+management-cloudinsight-getcustomresource	insight	not-implemented		
+management-cloudinsight-getdashboardlist	insight	not-implemented		
+management-cloudinsight-getdashboardwidgetimage	insight	not-implemented		
+management-cloudinsight-getdashboardwidgetlist	insight	not-implemented		
+management-cloudinsight-getextendedstatus	insight	implemented	insight query	EXTENDED 지표 조회 전 수집 여부 확인에만 쓴다
+management-cloudinsight-getfileplugin	insight	not-implemented		
+management-cloudinsight-getintegration	insight	not-implemented		
+management-cloudinsight-getintegrationlist	insight	not-implemented		
+management-cloudinsight-getmetricsgroup	insight	not-implemented		
+management-cloudinsight-getmetricsgrouplist	insight	not-implemented		
+management-cloudinsight-getmonitorgrp	insight	not-implemented		
+management-cloudinsight-getnotificationrecipientlist	insight	not-implemented		
+management-cloudinsight-getpmdetailbyid	insight	not-implemented		
+management-cloudinsight-getpmlist	insight	not-implemented		
+management-cloudinsight-getportplugin	insight	not-implemented		
+management-cloudinsight-getprocessplugin	insight	not-implemented		
+management-cloudinsight-getrulegroup	insight	not-implemented		
+management-cloudinsight-getrulegroupbymetricgroupids	insight	not-implemented		
+management-cloudinsight-getrulegroupbymonitorgroupids	insight	not-implemented		
+management-cloudinsight-getrulegrouplist	insight	not-implemented		
+management-cloudinsight-getschema	insight	implemented	insight metrics, insight query	prodName 만으로는 400 — cw_key 를 함께 보낸다(실호출 확인)
+management-cloudinsight-getserverstop	insight	implemented	insight top	query 는 avg_cpu_used_rto·mem_usert·avg_fs_usert 를 cpu·mem·fs 별칭으로만 연다
+management-cloudinsight-getsystemschemakeylist	insight	implemented	insight products	
+management-cloudinsight-querydata	insight	implemented	insight query	틀린 metric·dimension·보관 기간 밖 조회가 200 + [] 다 — 스키마로 먼저 검증한다
+management-cloudinsight-querydatamultiple	insight	not-implemented		
+management-cloudinsight-querywidgetdatapreview	insight	not-implemented		
+management-cloudinsight-removefileplugin	insight	not-implemented		
+management-cloudinsight-removeportplugin	insight	not-implemented		
+management-cloudinsight-removeprocessplugin	insight	not-implemented		
+management-cloudinsight-removeresourcefromrules	insight	not-implemented		
+management-cloudinsight-searchevent	insight	implemented	insight events	pageNum 1-base, totalRecords 까지
+management-cloudinsight-searcheventbyid	insight	not-implemented		
+management-cloudinsight-searcheventcountconsole	insight	not-implemented		
+management-cloudinsight-searchmetriclist	insight	not-implemented		
+management-cloudinsight-senddata	insight	not-implemented		
+management-cloudinsight-updatecustomresource	insight	not-implemented		
+management-cloudinsight-updateextendenddisable	insight	not-implemented		
+management-cloudinsight-updateextendendenable	insight	not-implemented		
+management-cloudinsight-updatefileplugin	insight	not-implemented		
+management-cloudinsight-updateintegration	insight	not-implemented		
+management-cloudinsight-updatemetricsgroup	insight	not-implemented		
+management-cloudinsight-updatemonitorgrp	insight	not-implemented		
+management-cloudinsight-updatepm	insight	not-implemented		
+management-cloudinsight-updateportplugin	insight	not-implemented		
+management-cloudinsight-updateprocessplugin	insight	not-implemented		
+management-cloudinsight-updaterulegroup	insight	not-implemented		
+management-cloudinsight-updateschema	insight	not-implemented		
 management-subaccount-2factorauthentication	subaccount	not-implemented		
 management-subaccount-addgrouptag	subaccount	not-implemented		
 management-subaccount-addpolicytag	subaccount	not-implemented		
@@ -185,6 +289,18 @@ nks-viewkubeconfig	nks	implemented	nks kubeconfig	IAM 인증 클러스터는 use
 nks-viewnodepool	nks	implemented	nks nodepools	클러스터의 hypervisorCode 를 쿼리로 넘긴다 — 기본값이 XEN 이라 KVM 클러스터는 빈 목록이 온다
 nks-viewserverimage	nks	not-implemented		
 nks-viewserverspec	nks	not-implemented		
+platform-costandusage-getcontractdemandcostlist	billing	not-implemented		
+platform-costandusage-getcontractsummarylist	billing	not-implemented		
+platform-costandusage-getcontractusagelist	billing	not-implemented		
+platform-costandusage-getcontractusagelistbydaily	billing	implemented	billing usage	기간은 양 끝 포함 90일, 없는 날짜는 서버가 에러 없이 0건(실호출 확인)
+platform-costandusage-getcostrelationcodelist	billing	not-implemented		
+platform-costandusage-getdemandcostlist	billing	implemented	billing cost	pageNo 1-base(0 은 906). 기간은 양 끝 포함 3개월(실호출 확인)
+platform-costandusage-getproductdemandcostlist	billing	implemented	billing products	사람 출력만 0원 항목을 생략한다. --json 은 전체 행
+platform-discount-getcoinhistorylist	billing	out-of-scope		이 계정 유형에서 400 2300 You cannot call the discount API 로 막혀 응답 구조를 검증할 수 없다
+platform-discount-getcredithistorylist	billing	out-of-scope		이 계정 유형에서 400 2300 You cannot call the discount API 로 막혀 응답 구조를 검증할 수 없다
+platform-discount-getdiscountlist	billing	out-of-scope		이 계정 유형에서 400 2300 You cannot call the discount API 로 막혀 응답 구조를 검증할 수 없다
+platform-discount-getproductdemandcostbydiscountlist	billing	out-of-scope		이 계정 유형에서 400 2300 You cannot call the discount API 로 막혀 응답 구조를 검증할 수 없다
+platform-discount-getproductdiscounthistorylist	billing	out-of-scope		이 계정 유형에서 400 2300 You cannot call the discount API 로 막혀 응답 구조를 검증할 수 없다
 profile-create	edge	not-implemented		
 profile-delete	edge	not-implemented		
 profile-duplication-check	edge	not-implemented		

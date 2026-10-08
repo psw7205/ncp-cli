@@ -4,3 +4,6 @@ secret	ocapi-kr.ncloud.com,ocapi-jp.ncloud.com,secretmanager.apigw.ntruss.com	se
 edge	edge.apigw.ntruss.com	edge-,purge-,profile-	ncp edge — 프로필·퍼지 페이지는 slug 에 서비스 prefix 가 없어 host 로 잡힌다. slug 는 요청 예시 없는 개요·데이터타입 페이지용
 subaccount	subaccount.apigw.ntruss.com	management-subaccount	ncp subaccount — External Access API 는 host 가 externalaccess.apigw.ntruss.com 으로 달라 범위 밖
 nks	nks.apigw.ntruss.com	nks-,compute-vpckubernetesservice	ncp nks — 리전이 host 가 아니라 URI path 에 박힌다
+billing	billingapi.apigw.ntruss.com	platform-costandusage,platform-discount	ncp billing — 같은 host 의 List Price·Region API(platform-listprice-, platform-region-)는 청구가 아니라 가격표라 추적하지 않는다
+insight	cw.apigw.ntruss.com	management-cloudinsight	ncp insight — base path /cw_fea/real/cw/api 가 URI 에 박혀 있다
+logs	cloudloganalytics.apigw.ntruss.com	analytics-cloudloganalytics	ncp logs — 리전이 URI 에 박힌다(/api/{region}-v1). 로그 수집 설정 일부는 서버 내부 host(cm.*cla.ncloud.com)를 함께 적어 두었다

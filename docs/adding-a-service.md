@@ -151,6 +151,10 @@ getSubnetListResponse = { …, subnetList }
 `internal/api/errors.go` 의 `checkEnvelope()` 가 apigw 공통 부분을 담당하므로 새 서비스는
 그것을 부르고, 서비스 고유 봉투(`code`, `success` 등)만 이어서 검사한다.
 
+서비스 고유 실패가 **4xx 로** 오면 `checkEnvelope()` 를 쓰지 않는다. 그 함수는 HTTP 실패를 먼저
+확정해 고유 본문을 `HTTP 400 — <원문>` 으로 뭉갠다. 그 두 단계인 `gatewayError()` 와 `httpFailure()`
+를 따로 부르고 고유 검사를 사이에 끼운다 — Billing·Cloud Insight·Cloud Log Analytics 가 그렇다.
+
 **페이지네이션은 서비스마다 다르다.** VPC 계열엔 없다. `totalRows` 가 응답에 있다고 페이징이 있는 건
 아니다. 문서에서 확인하기 전에 `pageNo`/`pageSize` 를 가정하지 말 것.
 
@@ -193,13 +197,14 @@ go build -o ncp . && ./ncp <service> <command>
 - [ ] 쿼리 값은 `encodeURIComponent()` 로 인코딩 (`url.QueryEscape` 아니다 — `docs/auth.md` §함정 5)
 - [ ] `pathWithQuery` 를 문자열로만 조립 (`url.Values.Encode()` 금지 — §함정 1)
 - [ ] `responseFormatType=json` 포함 (공통 API 계열)
-- [ ] `checkEnvelope()` + 서비스 고유 봉투 검사, 순서는 본문 error → HTTP
+- [ ] `checkEnvelope()` + 서비스 고유 봉투 검사, 순서는 본문 error → 고유 실패 → HTTP
+  (고유 실패가 4xx 로 오면 `gatewayError()` / `httpFailure()` 사이에 끼운다)
 - [ ] 요청 바디는 구조체, 조건부 필드는 `omitempty`
 - [ ] `cmd/<name>.go` 작성 — `service()` + `leaf(spec{...})`, 렌더러는 `io.Writer` 를 받는다
 - [ ] stdout 은 `output.Emit` 한 번으로 — 조회는 언랩된 응답, 변이는 식별 필드 구조체
 - [ ] 사람 출력이 감춘 값(키·토큰·값 echo)이 `--json` 페이로드에 없는지 확인
 - [ ] `cmd/root.go` 의 `AddCommand` 에 등록 (**등록 순서가 usage 트리 순서다**)
-- [ ] `docs/auth.md` §서비스별 host 표와 §응답 봉투 표에 추가
+- [ ] `docs/auth.md` §서비스별 host 표·§응답 봉투 표·§페이지네이션 표(페이징이 있으면)에 추가
 - [ ] `internal/api/<name>_test.go` — 요청 형태·언랩·에러 봉투를 `newHarness` 로 고정
 - [ ] `cmd/render_test.go` — 사람용 출력 줄을 fixture 로 고정
 - [ ] `go test ./... && go vet ./... && gofmt -l .`
