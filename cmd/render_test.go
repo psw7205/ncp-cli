@@ -663,3 +663,74 @@ func TestRenderDailyUsageSumsPerContractAndMetering(t *testing.T) {
 	wantLines(t, render(func(w *bytes.Buffer) { renderDailyUsage(w, rows[4:]) }),
 		"(사용량 없음 — 원본 1건 모두 0)")
 }
+
+func TestParseQueryArgs(t *testing.T) {
+	opts, dims, err := parseQueryArgs([]string{"instanceNo=1", "from=6h", "agg=max", "path=/a=b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(opts) != "map[agg:max from:6h]" || fmt.Sprint(dims) != "map[instanceNo:1 path:/a=b]" {
+		t.Errorf("opts=%v dims=%v", opts, dims)
+	}
+	for _, bad := range []string{"12345678", "=x"} {
+		if _, _, err := parseQueryArgs([]string{bad}); err == nil || !strings.Contains(err.Error(), "key=value") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+}
+
+func TestRenderInsightQuery(t *testing.T) {
+	d := obj(t, `{"data":[[1791368700000,6.42],[1791368800000,null],[1791369000000,6.16]]}`)
+	res := insightQueryResult{
+		Product: "Server(VPC)", Metric: "avg_cpu_used_rto", Unit: "%", Interval: "Min5", Aggregation: "AVG",
+		From: "2026-10-07T05:00:00Z", To: "2026-10-07T08:00:00Z", Data: d["data"].([]any),
+	}
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightQuery(w, res) }),
+		"Server(VPC) avg_cpu_used_rto (%) AVG/Min5 2026-10-07T05:00:00Z .. 2026-10-07T08:00:00Z",
+		"points=3 min=6.16 avg=6.29 max=6.42 last=6.16",
+		"2026-10-07T10:25:00Z  6.42",
+		"2026-10-07T10:26:40Z  null",
+		"2026-10-07T10:30:00Z  6.16",
+	)
+
+	res.Data, res.Unit = []any{}, nil
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightQuery(w, res) }),
+		"Server(VPC) avg_cpu_used_rto AVG/Min5 2026-10-07T05:00:00Z .. 2026-10-07T08:00:00Z",
+		"(데이터 없음)",
+	)
+}
+
+func TestRenderInsightMetrics(t *testing.T) {
+	schema := obj(t, `{"fields":[
+		{"name":"instanceNo","dimension":true,"idDimension":true,"metric":false,"dataType":"STRING"},
+		{"name":"type","dimension":true,"metric":false,"dataType":"STRING"},
+		{"name":"avg_cpu_used_rto","metric":true,"metricType":"BASIC","unit":"%","desc":"CPU Utilization Average"},
+		{"name":"mem_usert","metric":true,"metricType":"BASIC","unit":"%","desc":"Memory Utilization"}]}`)
+
+	res := insightMetricsOf(map[string]any{"cw_key": "1"}, schema, "cpu")
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightMetrics(w, res) }),
+		"dimensions  instanceNo*, type",
+		"avg_cpu_used_rto                 %          BASIC     CPU Utilization Average",
+	)
+	if got := compactJSON(res.Dimensions[1]); got != `{"name":"type","dataType":"STRING","idDimension":false}` {
+		t.Errorf("dimension JSON = %s", got)
+	}
+}
+
+func TestRenderInsightTopAndEvents(t *testing.T) {
+	s := obj(t, `{"hostName":"w1","instanceNo":"1","avg_cpu_used_rto":5.7,"mem_usert":35.5,"avg_fs_usert":57.7}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightTop(w, []map[string]any{s}) }),
+		"w1 instanceNo=1 cpu=5.70% mem=35.50% fs=57.70%")
+
+	ev := `{"startTime":1791244800000,%s"eventLevel":"WARNING","prodName":"Server(VPC)","resourceName":"w1",
+		"metric":"avg_cpu_used_rto","detectValue":"91.0","operatorSymbol":">=","criteria":"90","ruleName":"cpu-high"}`
+	events := []map[string]any{obj(t, fmt.Sprintf(ev, `"endTime":1791245100000,`)), obj(t, fmt.Sprintf(ev, `"endTime":null,`))}
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightEvents(w, events, start, start) }),
+		"2026-10-06T00:00:00Z [WARNING] Server(VPC) w1 avg_cpu_used_rto 91.0 >= 90 rule=cpu-high",
+		"2026-10-06T00:00:00Z [WARNING] Server(VPC) w1 avg_cpu_used_rto 91.0 >= 90 rule=cpu-high (진행 중)",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightEvents(w, nil, start, start.Add(time.Hour)) }),
+		"(2026-10-01T00:00:00Z .. 2026-10-01T01:00:00Z 이벤트 없음)")
+}

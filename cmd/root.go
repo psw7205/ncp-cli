@@ -73,6 +73,7 @@ func newRoot() *cobra.Command {
 		newSubaccount(app),
 		newNKS(app),
 		newBilling(app),
+		newInsight(app),
 	)
 	return root
 }

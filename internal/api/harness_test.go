@@ -94,6 +94,7 @@ func (h *harness) secret(base string) *Secret { return &Secret{c: h.c, host: h.s
 func (h *harness) edge() *Edge                { return &Edge{c: h.c, host: h.srv.URL} }
 func (h *harness) sub() *SubAccount           { return &SubAccount{c: h.c, host: h.srv.URL} }
 func (h *harness) billing() *Billing          { return &Billing{c: h.c, host: h.srv.URL} }
+func (h *harness) insight() *Insight          { return &Insight{c: h.c, host: h.srv.URL} }
 
 // tails 는 기록된 요청을 "METHOD path" 목록으로 준다.
 func (h *harness) tails() []string {
