@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -29,10 +30,17 @@ func (s *VPC) get(ctx context.Context, pathWithQuery string) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
-	if err := checkEnvelope(r); err != nil {
+	if err := gatewayError(r); err != nil {
 		return nil, err
 	}
+	// 없는 vpcNo 같은 파라미터 오류는 Billing 과 같은 400 + responseError 로 온다(실측, getNetworkAclList).
 	m, ok := r.JSON.(map[string]any)
+	if e := Obj(m, "responseError"); e != nil {
+		return nil, &APIError{Raw: strings.TrimSpace(Str(e, "returnCode") + " " + Str(e, "returnMessage"))}
+	}
+	if err := httpFailure(r); err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, &HTTPError{Status: r.Status, Text: r.Text}
 	}
@@ -70,4 +78,92 @@ func (s *VPC) ListWithSubnets(ctx context.Context, regionCode string) ([]map[str
 		out = append(out, merged)
 	}
 	return out, nil
+}
+
+// list 는 `{action}Response.{key}` 배열을 꺼낸다. 비어도 nil 이 아니라 빈 슬라이스다.
+func (s *VPC) list(ctx context.Context, action, key, q string) ([]map[string]any, error) {
+	d, err := s.get(ctx, "/vpc/v2/"+action+"?"+q)
+	if err != nil {
+		return nil, err
+	}
+	return Objs(d, action+"Response", key), nil
+}
+
+// vpcQuery 는 리전 공통 쿼리에 선택적 vpcNo 필터를 붙인다. 목록 API 들은 vpcNo 없이 리전 전체를 준다.
+func vpcQuery(regionCode, vpcNo string) string {
+	q := "regionCode=" + encodeURIComponent(regionCode) + "&responseFormatType=json"
+	if vpcNo != "" {
+		q += "&vpcNo=" + encodeURIComponent(vpcNo)
+	}
+	return q
+}
+
+// RouteTables 는 라우트 테이블마다 라우트(routeList)와 연관 subnet(subnetList)을 붙인다.
+func (s *VPC) RouteTables(ctx context.Context, regionCode, vpcNo string) ([]map[string]any, error) {
+	tables, err := s.list(ctx, "getRouteTableList", "routeTableList", vpcQuery(regionCode, vpcNo))
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tables {
+		no := "&routeTableNo=" + encodeURIComponent(Str(t, "routeTableNo"))
+		// getRouteList 는 vpcNo 가 필수다 — 필터를 받지 않았어도 테이블의 vpcNo 를 넘긴다.
+		routes, err := s.list(ctx, "getRouteList", "routeList", vpcQuery(regionCode, Str(t, "vpcNo"))+no)
+		if err != nil {
+			return nil, err
+		}
+		subnets, err := s.list(ctx, "getRouteTableSubnetList", "subnetList", vpcQuery(regionCode, "")+no)
+		if err != nil {
+			return nil, err
+		}
+		t["routeList"], t["subnetList"] = routes, subnets
+	}
+	return tables, nil
+}
+
+// NetworkACLs 는 NACL 마다 규칙(networkAclRuleList)과 그 NACL 을 쓰는 subnet(subnetList)을 붙인다.
+// NACL→subnet 조회 API 가 없어 subnet 목록의 networkAclNo 로 역방향 매핑한다.
+func (s *VPC) NetworkACLs(ctx context.Context, regionCode, vpcNo string) ([]map[string]any, error) {
+	acls, err := s.list(ctx, "getNetworkAclList", "networkAclList", vpcQuery(regionCode, vpcNo))
+	if err != nil || len(acls) == 0 {
+		return acls, err
+	}
+	subnets, err := s.list(ctx, "getSubnetList", "subnetList", vpcQuery(regionCode, vpcNo))
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range acls {
+		rules, err := s.list(ctx, "getNetworkAclRuleList", "networkAclRuleList",
+			vpcQuery(regionCode, "")+"&networkAclNo="+encodeURIComponent(Str(a, "networkAclNo")))
+		if err != nil {
+			return nil, err
+		}
+		used := []map[string]any{}
+		for _, sn := range subnets {
+			if Str(sn, "networkAclNo") == Str(a, "networkAclNo") {
+				used = append(used, sn)
+			}
+		}
+		a["networkAclRuleList"], a["subnetList"] = rules, used
+	}
+	return acls, nil
+}
+
+// NatGateways 는 vpcNo 를 클라이언트에서 거른다. getNatGatewayInstanceList 에는 vpcNo 필터가 없고,
+// 넘기면 에러 없이 무시되어 다른 VPC 의 게이트웨이까지 온다(실측).
+func (s *VPC) NatGateways(ctx context.Context, regionCode, vpcNo string) ([]map[string]any, error) {
+	gws, err := s.list(ctx, "getNatGatewayInstanceList", "natGatewayInstanceList", vpcQuery(regionCode, ""))
+	if err != nil || vpcNo == "" {
+		return gws, err
+	}
+	out := []map[string]any{}
+	for _, g := range gws {
+		if Str(g, "vpcNo") == vpcNo {
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+func (s *VPC) Peerings(ctx context.Context, regionCode string) ([]map[string]any, error) {
+	return s.list(ctx, "getVpcPeeringInstanceList", "vpcPeeringInstanceList", vpcQuery(regionCode, ""))
 }

@@ -39,12 +39,12 @@ func TestUsageTree(t *testing.T) {
 	if services != 8 {
 		t.Errorf("서비스 %d개, 기대 8개", services)
 	}
-	if commands != 60 {
-		t.Errorf("커맨드 %d개, 기대 60개", commands)
+	if commands != 64 {
+		t.Errorf("커맨드 %d개, 기대 64개", commands)
 	}
 
 	for _, want := range []string{
-		"  vpc        VPC · Subnet 조회",
+		"  vpc        VPC · Subnet · 라우트 테이블 · NACL · NAT Gateway · Peering 조회",
 		"    vpc list [regionCode]                VPC 목록과 각 VPC 의 subnet 을 함께 출력 (자격증명·서명·도달성 확인용)",
 		"옵션:     --json  결과를 JSON 으로 출력 (안내·경고는 stderr 로 분리된다)",
 		"환경변수: NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY / NCP_REGION(기본 KR)",
@@ -97,8 +97,8 @@ func TestUnknownServicePrintsUsage(t *testing.T) {
 func TestUnknownCommandListsAvailable(t *testing.T) {
 	isolate(t)
 	for _, tc := range []struct{ args, want string }{
-		{"vpc", "usage: ncp vpc <list>"},
-		{"vpc toString", "usage: ncp vpc <list>"},
+		{"vpc", "usage: ncp vpc <list | routes | nacl | nat | peering>"},
+		{"vpc toString", "usage: ncp vpc <list | routes | nacl | nat | peering>"},
 		{"nks", "usage: ncp nks <list | get | nodepools | nodes | kubeconfig | versions>"},
 	} {
 		r := execute(t, nil, strings.Fields(tc.args)...)
@@ -111,7 +111,7 @@ func TestJSONFlagPosition(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{{"--json", "vpc"}, {"vpc", "--json"}} {
 		r := execute(t, nil, args...)
-		r.wantErr(t, "usage: ncp vpc <list>")
+		r.wantErr(t, "usage: ncp vpc <list | routes | nacl | nat | peering>")
 	}
 }
 

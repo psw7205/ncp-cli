@@ -111,3 +111,111 @@ func TestVPCMissingSubnetListIsEmptyArray(t *testing.T) {
 		t.Fatalf("subnetList = %v", subs)
 	}
 }
+
+func listStub(action, key string, items ...map[string]any) stub {
+	if items == nil {
+		items = []map[string]any{}
+	}
+	return ok(map[string]any{action + "Response": map[string]any{"totalRows": len(items), key: items}})
+}
+
+// getRouteList 는 vpcNo 가 필수다 — 필터 없이 불러도 테이블의 vpcNo 가 실려야 한다.
+func TestVPCRouteTables(t *testing.T) {
+	h := newHarness(t,
+		listStub("getRouteTableList", "routeTableList", map[string]any{"routeTableNo": "77", "vpcNo": "1234"}),
+		listStub("getRouteList", "routeList", map[string]any{"destinationCidrBlock": "0.0.0.0/0"}),
+		listStub("getRouteTableSubnetList", "subnetList", testSubnet),
+	)
+
+	got, err := h.vpc().RouteTables(t.Context(), "KR", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpc/v2/getRouteTableList?regionCode=KR&responseFormatType=json",
+		"GET /vpc/v2/getRouteList?regionCode=KR&responseFormatType=json&vpcNo=1234&routeTableNo=77",
+		"GET /vpc/v2/getRouteTableSubnetList?regionCode=KR&responseFormatType=json&routeTableNo=77",
+	)
+	if len(got) != 1 || len(AsObjs(got[0]["routeList"])) != 1 || len(AsObjs(got[0]["subnetList"])) != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestVPCRouteTablesEncodesVpcNo(t *testing.T) {
+	h := newHarness(t, listStub("getRouteTableList", "routeTableList"))
+
+	got, err := h.vpc().RouteTables(t.Context(), "KR", "1&x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpc/v2/getRouteTableList?regionCode=KR&responseFormatType=json&vpcNo=1%26x")
+	if got == nil {
+		t.Fatal("빈 결과가 nil 이다 — --json 이 null 을 낸다")
+	}
+}
+
+// NACL→subnet 조회 API 가 없어 subnet 목록의 networkAclNo 로 묶는다.
+func TestVPCNetworkACLs(t *testing.T) {
+	other := map[string]any{"subnetNo": "9", "networkAclNo": "other"}
+	mine := map[string]any{"subnetNo": "5678", "networkAclNo": "42"}
+	h := newHarness(t,
+		listStub("getNetworkAclList", "networkAclList", map[string]any{"networkAclNo": "42"}),
+		listStub("getSubnetList", "subnetList", other, mine),
+		listStub("getNetworkAclRuleList", "networkAclRuleList", map[string]any{"priority": 1}),
+	)
+
+	got, err := h.vpc().NetworkACLs(t.Context(), "KR", "1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpc/v2/getNetworkAclList?regionCode=KR&responseFormatType=json&vpcNo=1234",
+		"GET /vpc/v2/getSubnetList?regionCode=KR&responseFormatType=json&vpcNo=1234",
+		"GET /vpc/v2/getNetworkAclRuleList?regionCode=KR&responseFormatType=json&networkAclNo=42",
+	)
+	subs := AsObjs(got[0]["subnetList"])
+	if len(subs) != 1 || Str(subs[0], "subnetNo") != "5678" {
+		t.Fatalf("subnetList %v", got[0]["subnetList"])
+	}
+	if len(AsObjs(got[0]["networkAclRuleList"])) != 1 {
+		t.Fatalf("networkAclRuleList %v", got[0]["networkAclRuleList"])
+	}
+}
+
+// getNatGatewayInstanceList 는 vpcNo 를 받지 않는다(넘기면 무시된다) — 요청에 싣지 않고 결과를 거른다.
+func TestVPCNatGatewaysFiltersVpcNoLocally(t *testing.T) {
+	h := newHarness(t, listStub("getNatGatewayInstanceList", "natGatewayInstanceList",
+		map[string]any{"natGatewayInstanceNo": "a", "vpcNo": "1234"},
+		map[string]any{"natGatewayInstanceNo": "b", "vpcNo": "9999"},
+	))
+
+	got, err := h.vpc().NatGateways(t.Context(), "KR", "1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpc/v2/getNatGatewayInstanceList?regionCode=KR&responseFormatType=json")
+	if len(got) != 1 || Str(got[0], "natGatewayInstanceNo") != "a" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestVPCPeerings(t *testing.T) {
+	h := newHarness(t, listStub("getVpcPeeringInstanceList", "vpcPeeringInstanceList"))
+
+	got, err := h.vpc().Peerings(t.Context(), "KR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpc/v2/getVpcPeeringInstanceList?regionCode=KR&responseFormatType=json")
+	if got == nil || len(got) != 0 {
+		t.Fatalf("got %#v, want 빈 슬라이스", got)
+	}
+}
+
+// 없는 vpcNo 는 200 빈 목록이 아니라 400 + responseError 로 온다(getNetworkAclList 실측).
+func TestVPCResponseError(t *testing.T) {
+	h := newHarness(t, rawStub(400, `{"responseError":{"returnCode":"1000034","returnMessage":"You do not have permission to VPC"}}`))
+
+	_, err := h.vpc().NetworkACLs(t.Context(), "KR", "1")
+	wantErr(t, err, "API error — 1000034 You do not have permission to VPC")
+}

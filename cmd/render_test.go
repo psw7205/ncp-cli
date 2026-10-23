@@ -63,6 +63,78 @@ func TestRenderVPCList(t *testing.T) {
 		"(region KR 에 VPC 없음)")
 }
 
+func TestRenderRouteTables(t *testing.T) {
+	rt := obj(t, `{"routeTableNo":"77","routeTableName":"priv","vpcNo":"1234","isDefault":true,
+		"supportedSubnetType":{"code":"PRIVATE"},"routeTableStatus":{"code":"RUN"},
+		"subnetList":[{"subnetNo":"5678","subnetName":"db","subnet":"10.0.2.0/24","zoneCode":"KR-1"}],
+		"routeList":[
+		{"destinationCidrBlock":"0.0.0.0/0","targetType":{"code":"NATGW"},"targetName":"natgw","targetNo":"119"},
+		{"destinationCidrBlock":"10.0.0.0/16","targetType":{"code":"LOCAL"},"targetName":"LOCAL","targetNo":""}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderRouteTables(w, []map[string]any{rt}, "region KR") }),
+		"RouteTable routeTableNo=77 priv PRIVATE default=Y vpcNo=1234 (RUN)",
+		"  subnet subnetNo=5678 db 10.0.2.0/24 zone=KR-1",
+		"  route 0.0.0.0/0 -> NATGW natgw(119)",
+		"  route 10.0.0.0/16 -> LOCAL LOCAL",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) { renderRouteTables(w, nil, "region KR vpcNo=1") }),
+		"(region KR vpcNo=1 에 라우트 테이블 없음)")
+}
+
+// 규칙 필드는 문서(common-vapidatatype-networkaclrule) 기준이다 — 실계정에 규칙이 없어 실물 대조를 못 했다.
+func TestRenderNetworkACLs(t *testing.T) {
+	acl := obj(t, `{"networkAclNo":"42","networkAclName":"web","vpcNo":"1234","isDefault":false,
+		"networkAclStatus":{"code":"RUN"},
+		"subnetList":[{"subnetNo":"5678","subnetName":"pub","subnet":"10.0.1.0/24","zoneCode":"KR-1"}],
+		"networkAclRuleList":[
+		{"priority":0,"protocolType":{"code":"TCP"},"portRange":"22","ruleAction":{"code":"ALLOW"},
+		 "ipBlock":"0.0.0.0/0","networkAclRuleType":{"code":"INBND"}},
+		{"priority":10,"protocolType":{"code":"ICMP"},"ruleAction":{"code":"DROP"},
+		 "ipBlock":"","denyAllowGroupNo":"88","networkAclRuleType":{"code":"OTBND"}}]}`)
+	empty := obj(t, `{"networkAclNo":"43","networkAclName":"def","vpcNo":"1234","isDefault":true,
+		"networkAclStatus":{"code":"RUN"},"subnetList":[],"networkAclRuleList":[]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNetworkACLs(w, []map[string]any{acl, empty}, "region KR") }),
+		"NACL networkAclNo=42 web default=N vpcNo=1234 (RUN)",
+		"  subnet subnetNo=5678 pub 10.0.1.0/24 zone=KR-1",
+		"  INBND priority=0 TCP ip=0.0.0.0/0 port=22 ALLOW",
+		"  OTBND priority=10 ICMP group=88 port=- DROP",
+		"NACL networkAclNo=43 def default=Y vpcNo=1234 (RUN)",
+		"  (규칙 없음)",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNetworkACLs(w, nil, "region KR") }),
+		"(region KR 에 Network ACL 없음)")
+}
+
+func TestRenderNatGateways(t *testing.T) {
+	pub := obj(t, `{"natGatewayName":"gw","natGatewayInstanceNo":"119","natGatewayType":{"code":"PBLIP"},
+		"zoneCode":"KR-1","subnetName":"nat","subnetNo":"282","privateIp":"10.0.102.6","publicIp":"211.0.0.1",
+		"vpcName":"main","vpcNo":"1234","natGatewayInstanceStatus":{"code":"RUN"}}`)
+	prv := obj(t, `{"natGatewayName":"pgw","natGatewayInstanceNo":"120","natGatewayType":{"code":"PRVT"},
+		"zoneCode":"KR-2","subnetName":"nat2","subnetNo":"283","privateIp":"10.0.103.6",
+		"vpcName":"main","vpcNo":"1234","natGatewayInstanceStatus":{"code":"INIT"}}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNatGateways(w, []map[string]any{pub, prv}, "region KR") }),
+		"gw natGatewayInstanceNo=119 PBLIP zone=KR-1 subnet=nat(282) private=10.0.102.6 public=211.0.0.1 vpc=main(1234) (RUN)",
+		"pgw natGatewayInstanceNo=120 PRVT zone=KR-2 subnet=nat2(283) private=10.0.103.6 public=- vpc=main(1234) (INIT)",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNatGateways(w, nil, "region KR") }),
+		"(region KR 에 NAT Gateway 없음)")
+}
+
+// 필드는 문서(common-vapidatatype-vpcpeeringinstance) 기준이다 — 실계정에 피어링이 없어 실물 대조를 못 했다.
+func TestRenderPeerings(t *testing.T) {
+	p := obj(t, `{"vpcPeeringName":"a-b","vpcPeeringInstanceNo":"62",
+		"sourceVpcNo":"1","sourceVpcName":"a","sourceVpcIpv4CidrBlock":"10.1.0.0/16",
+		"targetVpcNo":"2","targetVpcName":"b","targetVpcIpv4CidrBlock":"10.2.0.0/16",
+		"hasReverseVpcPeering":true,"isBetweenAccounts":false,"vpcPeeringInstanceStatus":{"code":"RUN"}}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderPeerings(w, []map[string]any{p}, "region KR") }),
+		"a-b vpcPeeringInstanceNo=62 a(1) 10.1.0.0/16 -> b(2) 10.2.0.0/16 reverse=Y crossAccount=N (RUN)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderPeerings(w, nil, "region KR") }),
+		"(region KR 에 VPC Peering 없음)")
+}
+
 func TestRenderNKSList(t *testing.T) {
 	c := obj(t, `{"uuid":"u1","name":"prod","status":"RUNNING","k8sVersion":"1.32.3",
 		"nodeCount":3,"hypervisorCode":"KVM","zoneCode":"KR-1"}`)

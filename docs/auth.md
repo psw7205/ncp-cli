@@ -99,7 +99,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 
 | 서비스 | 성공 봉투 | 추가 실패 검사 |
 |---|---|---|
-| VPC | `{action}Response.{resource}List` | 없음 |
+| VPC | `{action}Response.{resource}List` | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Secret Manager | `{ code, data }` → `data ?? {}` | 없음 |
 | Global Edge | `{ code, message, result }` | `code != "0000"` |
 | Sub Account | 래퍼 없음. 목록 `{ page, items, isLast }`, 키 조회는 배열 | `errorCode` 존재(**HTTP 검사보다 먼저**), `success == false` |

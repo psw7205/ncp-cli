@@ -74,6 +74,10 @@ func Arr(m map[string]any, path ...string) []any {
 func Objs(m map[string]any, path ...string) []map[string]any { return AsObjs(At(m, path...)) }
 
 func AsObjs(v any) []map[string]any {
+	// 서비스가 조회 결과를 다른 객체에 붙여 넣은 경우(vpc routes 의 routeList 등)는 이미 이 타입이다.
+	if o, ok := v.([]map[string]any); ok {
+		return o
+	}
 	a, _ := v.([]any)
 	out := make([]map[string]any, 0, len(a))
 	for _, e := range a {
