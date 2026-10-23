@@ -70,6 +70,7 @@ func newRoot() *cobra.Command {
 		newVPC(app),
 		newACG(app),
 		newServer(app),
+		newPG(app),
 		newSecret(app),
 		newEdge(app),
 		newSubaccount(app),

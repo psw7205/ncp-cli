@@ -36,11 +36,11 @@ func TestUsageTree(t *testing.T) {
 			services++
 		}
 	}
-	if services != 10 {
-		t.Errorf("서비스 %d개, 기대 10개", services)
+	if services != 11 {
+		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 70 {
-		t.Errorf("커맨드 %d개, 기대 70개", commands)
+	if commands != 78 {
+		t.Errorf("커맨드 %d개, 기대 78개", commands)
 	}
 
 	for _, want := range []string{
@@ -171,6 +171,7 @@ func TestArgCountValidation(t *testing.T) {
 		// ICMP 는 port 가 없어 다섯째 인자가 설명이 되는데, 삭제는 설명을 받지 않는다
 		{[]string{"acg", "rule-rm", "x", "in", "ICMP", "10.0.0.0/8", "extra"}, "usage: ncp acg rule-rm <name|acgNo> <in|out> <protocol> <ipBlock|acgNo> [port]"},
 		{[]string{"server", "nics", "a", "b"}, "usage: ncp server nics [serverInstanceNo|name]"},
+		{[]string{"pg", "specs"}, "usage: ncp pg specs <imageProductCode>"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
@@ -188,6 +189,7 @@ func TestMissingRefMessages(t *testing.T) {
 		{[]string{"secret", "disable"}, "secret name 또는 secretId 가 필요하다"},
 		{[]string{"edge", "get"}, "edge name 또는 edgeId 가 필요하다"},
 		{[]string{"nks", "get"}, "cluster name 또는 uuid 가 필요하다"},
+		{[]string{"pg", "rm"}, "instance name 또는 instanceNo 가 필요하다"},
 		{[]string{"subaccount", "get"}, "loginId 또는 subAccountId 가 필요하다"},
 		{[]string{"subaccount", "role-get"}, "role 이름 또는 roleNo 가 필요하다"},
 		{[]string{"acg", "get"}, "ACG 이름 또는 번호가 필요하다"},

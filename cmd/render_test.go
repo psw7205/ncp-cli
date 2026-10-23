@@ -246,6 +246,71 @@ func TestRenderNKSVersions(t *testing.T) {
 		"1.32.3-nks.1      1.32.3")
 }
 
+func TestRenderPGList(t *testing.T) {
+	i := obj(t, `{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg",
+		"cloudPostgresqlInstanceStatusName":"running","isHa":true,"isMultiZone":false,
+		"cloudPostgresqlServerInstanceList":[{},{}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGList(w, []map[string]any{i}, "KR") }),
+		"prod-pg [running] ha=Y multiZone=N servers=2 instanceNo=100")
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGList(w, nil, "KR") }),
+		"(region KR 에 PostgreSQL 인스턴스 없음)")
+}
+
+func TestRenderPGInstance(t *testing.T) {
+	i := obj(t, `{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg",
+		"cloudPostgresqlInstanceStatusName":"running","cloudPostgresqlInstanceOperation":{"code":"NULL"},
+		"cloudPostgresqlImageProductCode":"SW.VPGSL","generationCode":"G3","engineVersion":"PostgreSQL 17.11",
+		"cloudPostgresqlPort":5432,"isHa":true,"isMultiZone":true,"isBackup":true,
+		"backupFileRetentionPeriod":1,"backupTime":"AUTO","createDate":"2026-10-23T23:03:28+0900",
+		"accessControlGroupNoList":["410336"],"cloudPostgresqlConfigList":["max_connections=200"],
+		"cloudPostgresqlServerInstanceList":[{"cloudPostgresqlServerInstanceNo":"101",
+			"cloudPostgresqlServerName":"prod-pg-001","cloudPostgresqlServerRole":{"code":"M","codeName":"Primary"},
+			"cloudPostgresqlServerInstanceStatusName":"running","cloudPostgresqlProductCode":"SVR.VPGSL",
+			"zoneCode":"KR-1","privateDomain":"pg-x.vpc-cdb-kr.ntruss.com","isStorageEncryption":false,
+			"dataStorageSize":21474836480,"usedDataStorageSize":17994369243,"cpuCount":2,"memorySize":4294967296}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGInstance(w, i) }),
+		"name          prod-pg",
+		"instanceNo    100",
+		"status        running (op NULL)",
+		"engine        PostgreSQL 17.11",
+		"image         SW.VPGSL",
+		"generation    G3",
+		"port          5432",
+		"ha            Y multiZone=Y",
+		"backup        Y retention=1d time=AUTO",
+		"acg           410336",
+		"created       2026-10-23T23:03:28+0900",
+		"config        max_connections=200",
+		"server        Primary prod-pg-001 [running] zone=KR-1 pg-x.vpc-cdb-kr.ntruss.com",
+		"                spec=SVR.VPGSL vcpu=2 mem=4GB storage=16.8GB/20GB encrypted=N serverNo=101",
+	)
+}
+
+func TestRenderPGBackupsAndUsers(t *testing.T) {
+	b := obj(t, `{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg","backupType":"AUTO",
+		"backupRetention":1,"backupSize":1785766385,"lastBackupDate":"2026-10-24T00:05:31+0900","backupFileStorageCount":0}`)
+	f := obj(t, `{"fileName":"417663","startTime":"2026-10-24T00:00:57+0900","endTime":"2026-10-24T00:05:31+0900",
+		"backupSize":1781194252,"archivedWalFileSize":4572133}`)
+	u := obj(t, `{"userName":"app","clientCidr":"10.10.0.0/16","isReplicationRole":true}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGBackups(w, []map[string]any{b}) }),
+		"prod-pg AUTO retention=1d files=0 size=1.7GB last=2026-10-24T00:05:31+0900 instanceNo=100")
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGBackupFiles(w, []map[string]any{f}) }),
+		"417663 2026-10-24T00:00:57+0900..2026-10-24T00:05:31+0900 size=1.7GB wal=4.4MB")
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGUsers(w, []map[string]any{u}) }),
+		"app cidr=10.10.0.0/16 replication=Y")
+}
+
+// 버전은 문서의 Product 타입에 없는 engineVersionCode 로 온다 — 이미지 코드는 버전마다 같다.
+func TestRenderPGVersions(t *testing.T) {
+	p := obj(t, `{"productCode":"SW.VPGSL.G003","engineVersionCode":"17.11","generationCode":"G3",
+		"productDescription":"Rocky 8 with PostgreSQL"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGVersions(w, []map[string]any{p}) }),
+		"17.11    G3 SW.VPGSL.G003  Rocky 8 with PostgreSQL")
+}
+
 // Unix ms → ISO. toISOString 은 소수 세 자리를 항상 찍는다.
 func TestTSISO(t *testing.T) {
 	m := obj(t, `{"registerDate":1753065580243,"zero":0,"str":"1753065580243","nul":null}`)
@@ -701,6 +766,8 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 		{"acg rule-add", acgRuleResult{AccessControlGroupNo: "330562", VpcNo: "131974", Direction: "inbound",
 			Protocol: "TCP", IPBlock: "10.0.0.0/8", PortRange: "22", Action: "added"},
 			`{"accessControlGroupNo":"330562","vpcNo":"131974","direction":"inbound","protocolTypeCode":"TCP","ipBlock":"10.0.0.0/8","portRange":"22","action":"added"}`},
+		{"pg rm", pgDeleteResult{InstanceNo: "100", ServiceName: "prod-pg", Deleted: true},
+			`{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg","deleted":true}`},
 	} {
 		if got := compactJSON(tc.v); got != tc.want {
 			t.Errorf("%s:\n  got  %s\n  want %s", tc.name, got, tc.want)

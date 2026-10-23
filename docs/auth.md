@@ -72,6 +72,7 @@ URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.g
 | 서비스 | host | 비고 |
 |---|---|---|
 | 공통 API (VPC, Server, ACG 등) | `https://ncloud.apigw.ntruss.com` | 서비스 전용 host 없음 |
+| Cloud DB for PostgreSQL | `https://ncloud.apigw.ntruss.com` | 공통 API host 에 `/vpostgresql/v2/` prefix. 목록 API 원소는 엔진 버전·도메인·백업 설정이 빠진 요약이라 상세 조회를 따로 부른다 |
 | Cloud Functions | `https://cloudfunctions.apigw.ntruss.com` | 싱가포르 `sg-`, 일본 `jp-` prefix |
 | SENS (SMS/Push) | `https://sens.apigw.ntruss.com` | |
 | Geolocation | `https://geolocation.apigw.ntruss.com` | |
@@ -99,7 +100,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 
 | 서비스 | 성공 봉투 | 추가 실패 검사 |
 |---|---|---|
-| VPC · Server (ACG · NIC 포함) | `{action}Response.{resource}List` | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
+| VPC · Server (ACG · NIC 포함) · Cloud DB for PostgreSQL | `{action}Response.{resource}List` | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Secret Manager | `{ code, data }` → `data ?? {}` | 없음 |
 | Global Edge | `{ code, message, result }` | `code != "0000"` |
 | Sub Account | 래퍼 없음. 목록 `{ page, items, isLast }`, 키 조회는 배열 | `errorCode` 존재(**HTTP 검사보다 먼저**), `success == false` |
