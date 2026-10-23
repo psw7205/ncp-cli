@@ -23,10 +23,15 @@ type VPC struct {
 func NewVPC(c *Client) *VPC { return &VPC{c: c, host: vpcHost} }
 
 func (s *VPC) get(ctx context.Context, pathWithQuery string) (map[string]any, error) {
+	return commonGet(ctx, s.c, s.host, pathWithQuery)
+}
+
+// commonGet 은 공통 API 조회다. Server(`/vserver/v2`) 도 같은 host·봉투라 이것을 쓴다.
+func commonGet(ctx context.Context, c *Client, host, pathWithQuery string) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, vpcTimeout)
 	defer cancel()
 
-	r, err := s.c.Request(ctx, s.host, "GET", pathWithQuery, nil)
+	r, err := c.Request(ctx, host, "GET", pathWithQuery, nil)
 	if err != nil {
 		return nil, err
 	}

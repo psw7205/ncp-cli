@@ -36,11 +36,11 @@ func TestUsageTree(t *testing.T) {
 			services++
 		}
 	}
-	if services != 8 {
-		t.Errorf("서비스 %d개, 기대 8개", services)
+	if services != 10 {
+		t.Errorf("서비스 %d개, 기대 10개", services)
 	}
-	if commands != 64 {
-		t.Errorf("커맨드 %d개, 기대 64개", commands)
+	if commands != 70 {
+		t.Errorf("커맨드 %d개, 기대 70개", commands)
 	}
 
 	for _, want := range []string{
@@ -167,6 +167,10 @@ func TestArgCountValidation(t *testing.T) {
 		{[]string{"edge", "stop", ""}, "usage: ncp edge stop <name|id>..."},
 		{[]string{"subaccount", "create", "x"}, "usage: ncp subaccount create <loginId> <name> [memo]"},
 		{[]string{"subaccount", "key-rm", "x"}, "usage: ncp subaccount key-rm <loginId|id> <accessKey>"},
+		{[]string{"acg", "rule-add", "x", "in", "TCP"}, "usage: ncp acg rule-add <name|acgNo> <in|out> <protocol> <ipBlock|acgNo> [port] [description]"},
+		// ICMP 는 port 가 없어 다섯째 인자가 설명이 되는데, 삭제는 설명을 받지 않는다
+		{[]string{"acg", "rule-rm", "x", "in", "ICMP", "10.0.0.0/8", "extra"}, "usage: ncp acg rule-rm <name|acgNo> <in|out> <protocol> <ipBlock|acgNo> [port]"},
+		{[]string{"server", "nics", "a", "b"}, "usage: ncp server nics [serverInstanceNo|name]"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
@@ -186,6 +190,7 @@ func TestMissingRefMessages(t *testing.T) {
 		{[]string{"nks", "get"}, "cluster name 또는 uuid 가 필요하다"},
 		{[]string{"subaccount", "get"}, "loginId 또는 subAccountId 가 필요하다"},
 		{[]string{"subaccount", "role-get"}, "role 이름 또는 roleNo 가 필요하다"},
+		{[]string{"acg", "get"}, "ACG 이름 또는 번호가 필요하다"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
@@ -205,6 +210,9 @@ func TestLocalValidationBeforeRequest(t *testing.T) {
 		{[]string{"edge", "sign", "x", "/a/*", "0"}, "seconds 는 양의 정수여야 한다: '0'"},
 		{[]string{"edge", "sign", "x", "/a/*", "1.5"}, "seconds 는 양의 정수여야 한다: '1.5'"},
 		{[]string{"edge", "sign", "x", "/a/*", "abc"}, "seconds 는 양의 정수여야 한다: 'abc'"},
+		{[]string{"acg", "rule-add", "x", "both", "TCP", "10.0.0.0/8", "22"}, "방향은 in 또는 out 이다: 'both'"},
+		{[]string{"acg", "rule-add", "x", "in", "TCP", "10.0.0.1", "22"}, "대상은 CIDR"},
+		{[]string{"acg", "rule-rm", "x", "in", "tcp", "10.0.0.0/8"}, "TCP 규칙은 port 가 필요하다"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}

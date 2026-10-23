@@ -135,6 +135,68 @@ func TestRenderPeerings(t *testing.T) {
 		"(region KR 에 VPC Peering 없음)")
 }
 
+// 대상은 CIDR 또는 ACG 번호, port 는 TCP·UDP 에만 있다 — 설명은 사이 공백째로 잇는다.
+func TestRenderACG(t *testing.T) {
+	a := obj(t, `{"accessControlGroupNo":"330562","accessControlGroupName":"nks-acg","isDefault":false,"vpcNo":"131974",
+		"accessControlGroupStatus":{"code":"RUN"},"accessControlGroupDescription":"k8s"}`)
+	rule := func(typ, proto, ip, seq, port, desc string) map[string]any {
+		return obj(t, fmt.Sprintf(`{"accessControlGroupRuleType":{"code":%q},"protocolType":{"code":%q},
+			"ipBlock":%q,"accessControlGroupSequence":%q,"portRange":%q,"accessControlGroupRuleDescription":%q}`,
+			typ, proto, ip, seq, port, desc))
+	}
+	rules := []map[string]any{
+		rule("INBND", "TCP", "10.10.101.0/24", "", "1-65535", "loadbalancer cidr"),
+		rule("INBND", "ICMP", "", "330562", "", ""),
+	}
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderACG(w, a, rules) }),
+		"name         nks-acg",
+		"acgNo        330562",
+		"vpcNo        131974",
+		"status       RUN",
+		"default      N",
+		"description  k8s",
+		"inbound",
+		"  TCP   10.10.101.0/24     1-65535     loadbalancer cidr",
+		"  ICMP  acg:330562         -",
+		"outbound",
+		"  (없음)",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderACGList(w, []map[string]any{a}, "KR") }),
+		"nks-acg acgNo=330562 vpcNo=131974 [RUN] k8s")
+	wantLines(t, render(func(w *bytes.Buffer) { renderACGList(w, nil, "KR") }),
+		"(region KR 에 ACG 없음)")
+}
+
+func TestParseACGRule(t *testing.T) {
+	in, r, err := parseACGRule([]string{"in", "tcp", "10.0.0.0/16", "5432", "app", "clients"})
+	if err != nil || !in || r != (api.ACGRule{Protocol: "TCP", IPBlock: "10.0.0.0/16", PortRange: "5432", Description: "app clients"}) {
+		t.Errorf("tcp: %v %+v %v", in, r, err)
+	}
+	in, r, err = parseACGRule([]string{"out", "ICMP", "410336", "ping"})
+	if err != nil || in || r != (api.ACGRule{Protocol: "ICMP", SourceACG: "410336", Description: "ping"}) {
+		t.Errorf("icmp: %v %+v %v", in, r, err)
+	}
+}
+
+// 서버 객체에는 비공인 IP 가 없다 — 붙여 둔 NIC 의 ip 를 찍는다. publicIp 는 없으면 키째 빠진다.
+func TestRenderServerListAndNICs(t *testing.T) {
+	s := obj(t, `{"serverInstanceNo":"141067723","serverName":"app-w","serverInstanceStatus":{"code":"RUN"},
+		"zoneCode":"KR-1","serverSpecCode":"s2-g3a","vpcNo":"131974","subnetNo":"282637","isProtectServerTermination":true,
+		"networkInterfaceList":[{"ip":"10.10.1.7"}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderServerList(w, []map[string]any{s}, "KR") }),
+		"app-w [RUN] no=141067723 KR-1 s2-g3a ip=10.10.1.7 pub=- vpcNo=131974 subnetNo=282637 protect=Y")
+	wantLines(t, render(func(w *bytes.Buffer) { renderServerList(w, nil, "KR") }),
+		"(region KR 에 서버 없음)")
+
+	n := obj(t, `{"networkInterfaceNo":"5733952","networkInterfaceName":"nic-5733952","subnetNo":"282637",
+		"deviceName":"eth0","networkInterfaceStatus":{"code":"USED"},"instanceNo":"141067723","ip":"10.10.1.7",
+		"accessControlGroupNoList":["330562","410336"]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNICs(w, []map[string]any{n}) }),
+		"nic-5733952 no=5733952 eth0 10.10.1.7 [USED] subnetNo=282637 acg=330562,410336 instanceNo=141067723")
+}
+
 func TestRenderNKSList(t *testing.T) {
 	c := obj(t, `{"uuid":"u1","name":"prod","status":"RUNNING","k8sVersion":"1.32.3",
 		"nodeCount":3,"hypervisorCode":"KVM","zoneCode":"KR-1"}`)
@@ -636,6 +698,9 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 			`{"roleName":"svc","roleType":"Service","roleNo":"r1"}`},
 		{"policy op", policyOpResult{ID: "id1", PolicyIDList: []string{"p1"}},
 			`{"id":"id1","policyIdList":["p1"]}`},
+		{"acg rule-add", acgRuleResult{AccessControlGroupNo: "330562", VpcNo: "131974", Direction: "inbound",
+			Protocol: "TCP", IPBlock: "10.0.0.0/8", PortRange: "22", Action: "added"},
+			`{"accessControlGroupNo":"330562","vpcNo":"131974","direction":"inbound","protocolTypeCode":"TCP","ipBlock":"10.0.0.0/8","portRange":"22","action":"added"}`},
 	} {
 		if got := compactJSON(tc.v); got != tc.want {
 			t.Errorf("%s:\n  got  %s\n  want %s", tc.name, got, tc.want)

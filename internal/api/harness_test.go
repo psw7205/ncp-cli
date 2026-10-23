@@ -89,6 +89,7 @@ func newHarness(t *testing.T, responses ...stub) *harness {
 // 서비스 host 를 루프백으로 돌린다. 공개 mutable global 을 만들지 않기 위해 같은 package
 // 안에서 구조체를 직접 만든다.
 func (h *harness) vpc() *VPC                  { return &VPC{c: h.c, host: h.srv.URL} }
+func (h *harness) vserver() *VServer          { return &VServer{c: h.c, host: h.srv.URL, region: "KR"} }
 func (h *harness) nks(region string) *NKS     { return &NKS{c: h.c, host: h.srv.URL, region: region} }
 func (h *harness) secret(base string) *Secret { return &Secret{c: h.c, host: h.srv.URL, base: base} }
 func (h *harness) edge() *Edge                { return &Edge{c: h.c, host: h.srv.URL} }
