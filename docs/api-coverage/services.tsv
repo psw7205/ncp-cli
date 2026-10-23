@@ -7,3 +7,6 @@ nks	nks.apigw.ntruss.com	nks-,compute-vpckubernetesservice	ncp nks — 리전이
 billing	billingapi.apigw.ntruss.com	platform-costandusage,platform-discount	ncp billing — 같은 host 의 List Price·Region API(platform-listprice-, platform-region-)는 청구가 아니라 가격표라 추적하지 않는다
 insight	cw.apigw.ntruss.com	management-cloudinsight	ncp insight — base path /cw_fea/real/cw/api 가 URI 에 박혀 있다
 logs	cloudloganalytics.apigw.ntruss.com	analytics-cloudloganalytics	ncp logs — 리전이 URI 에 박힌다(/api/{region}-v1). 로그 수집 설정 일부는 서버 내부 host(cm.*cla.ncloud.com)를 함께 적어 두었다
+acg	ncloud.apigw.ntruss.com	compute-vserver-acg-	ncp acg — Server 계열(vserver)과 host·URI prefix 를 공유한다. 나머지 vserver 그룹은 server 행이 일부만 추적한다
+server	ncloud.apigw.ntruss.com	compute-vserver-server-,compute-vserver-networkinterface-	ncp server — 서버·NIC 만 추적한다. 블록 스토리지·스냅샷·이미지·공인 IP·Fabric Cluster 는 추적하지 않는다
+pg	ncloud.apigw.ntruss.com	database-vpostgresql-	ncp pg — Cloud DB for PostgreSQL. 반납 보호·백업 보관 기간 변경 API 는 문서에 없다(콘솔 전용)

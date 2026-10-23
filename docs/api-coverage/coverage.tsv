@@ -28,6 +28,83 @@ analytics-cloudloganalytics-getserverlist-vpc-server	logs	not-implemented
 analytics-cloudloganalytics-getserverlist-vpc-ses	logs	not-implemented		
 analytics-cloudloganalytics-searchlogs	logs	implemented	logs search, logs count	시각은 ms 문자열이어야 한다 — 초로 보내면 에러 없이 0건(실호출 확인). logs count 는 chartData 를 쓴다
 analytics-cloudloganalytics-setexportconfig	logs	not-implemented		
+compute-vserver-acg-addaccesscontrolgroupinboundrule	acg	implemented	acg rule-add	
+compute-vserver-acg-addaccesscontrolgroupoutboundrule	acg	implemented	acg rule-add	
+compute-vserver-acg-createaccesscontrolgroup	acg	not-implemented		
+compute-vserver-acg-deleteaccesscontrolgroup	acg	not-implemented		
+compute-vserver-acg-getaccesscontrolgroupdetail	acg	implemented	acg get	없는 번호도 200 + 빈 목록이다(실측)
+compute-vserver-acg-getaccesscontrolgrouplist	acg	implemented	acg list	accessControlGroupName 필터는 부분 일치라 이름 해석은 전체 목록에서 정확 일치로 고른다
+compute-vserver-acg-getaccesscontrolgrouprulelist	acg	implemented	acg get	
+compute-vserver-acg-removeaccesscontrolgroupinboundrule	acg	implemented	acg rule-rm	
+compute-vserver-acg-removeaccesscontrolgroupoutboundrule	acg	implemented	acg rule-rm	
+compute-vserver-networkinterface-addnetworkinterfaceaccesscontrolgroup	server	not-implemented		
+compute-vserver-networkinterface-assignsecondaryips	server	not-implemented		
+compute-vserver-networkinterface-attachnetworkinterface	server	not-implemented		
+compute-vserver-networkinterface-createnetworkinterface	server	not-implemented		
+compute-vserver-networkinterface-deletenetworkinterface	server	not-implemented		
+compute-vserver-networkinterface-detachnetworkinterface	server	not-implemented		
+compute-vserver-networkinterface-disableflowlog	server	not-implemented		
+compute-vserver-networkinterface-enableflowlog	server	not-implemented		
+compute-vserver-networkinterface-getflowlogconfigurationlist	server	not-implemented		
+compute-vserver-networkinterface-getnetworkinterfacedetail	server	not-implemented		
+compute-vserver-networkinterface-getnetworkinterfacelist	server	implemented	server nics	serverName 필터는 부분 일치이고 Cloud DB NIC 까지 걸린다(실측) — instanceNo 로 거른다
+compute-vserver-networkinterface-removenetworkinterfaceaccesscontrolgroup	server	not-implemented		
+compute-vserver-networkinterface-unassignsecondaryips	server	not-implemented		
+compute-vserver-server-changeserverinstancename	server	not-implemented		
+compute-vserver-server-changeserverinstancespec	server	not-implemented		
+compute-vserver-server-common-gethypervisortypelist	server	not-implemented		
+compute-vserver-server-common-getraidlist	server	not-implemented		
+compute-vserver-server-common-getregionlist	server	not-implemented		
+compute-vserver-server-common-getserverimageproductlist	server	not-implemented		
+compute-vserver-server-common-getserverproductlist	server	not-implemented		
+compute-vserver-server-common-getserverspecdetail	server	not-implemented		
+compute-vserver-server-common-getserverspeclist	server	not-implemented		
+compute-vserver-server-common-getzonelist	server	not-implemented		
+compute-vserver-server-createserverinstances	server	not-implemented		
+compute-vserver-server-getrootpassword	server	not-implemented		
+compute-vserver-server-getrootpasswordserverinstancelist	server	not-implemented		
+compute-vserver-server-getserverinstancedetail	server	not-implemented		
+compute-vserver-server-getserverinstancelist	server	implemented	server list	pageNo=0 은 1 과 같은 페이지, totalRows 는 페이지 건수다(실측) — 1 부터 받다가 짧은 페이지에서 멈춘다
+compute-vserver-server-interruptserverinstance	server	not-implemented		
+compute-vserver-server-loginkey-createloginkey	server	not-implemented		
+compute-vserver-server-loginkey-deleteloginkeys	server	not-implemented		
+compute-vserver-server-loginkey-getloginkeylist	server	not-implemented		
+compute-vserver-server-loginkey-importloginkey	server	not-implemented		
+compute-vserver-server-placementgroup-addplacementgroupserverinstance	server	not-implemented		
+compute-vserver-server-placementgroup-createplacementgroup	server	not-implemented		
+compute-vserver-server-placementgroup-deleteplacementgroup	server	not-implemented		
+compute-vserver-server-placementgroup-getplacementgroupdetail	server	not-implemented		
+compute-vserver-server-placementgroup-getplacementgrouplist	server	not-implemented		
+compute-vserver-server-placementgroup-removeplacementgroupserverinstance	server	not-implemented		
+compute-vserver-server-rebootserverinstances	server	not-implemented		
+compute-vserver-server-setprotectservertermination	server	not-implemented		
+compute-vserver-server-startserverinstances	server	not-implemented		
+compute-vserver-server-stopserverinstances	server	not-implemented		
+compute-vserver-server-terminateserverinstances	server	not-implemented		
+database-vpostgresql-addcloudpostgresqldatabaselist	pg	not-implemented		
+database-vpostgresql-addcloudpostgresqluserlist	pg	not-implemented		
+database-vpostgresql-changecloudpostgresqluserlist	pg	not-implemented		
+database-vpostgresql-createcloudpostgresqlinstance	pg	not-implemented		
+database-vpostgresql-createcloudpostgresqlreadreplicainstance	pg	not-implemented		
+database-vpostgresql-deletecloudpostgresqldatabaselist	pg	not-implemented		
+database-vpostgresql-deletecloudpostgresqlinstance	pg	implemented	pg rm	반납 보호를 바꾸는 API 가 없다 — 해제는 콘솔에서만
+database-vpostgresql-deletecloudpostgresqlreadreplicainstance	pg	not-implemented		
+database-vpostgresql-deletecloudpostgresqluserlist	pg	not-implemented		
+database-vpostgresql-exportbackuptoobjectstorage	pg	not-implemented		
+database-vpostgresql-exportdbserverlogtoobjectstorage	pg	not-implemented		
+database-vpostgresql-getcloudpostgresqlbackupdetaillist	pg	implemented	pg backups	
+database-vpostgresql-getcloudpostgresqlbackuplist	pg	implemented	pg backups	instanceNo 를 받지 않는 인스턴스별 요약이다
+database-vpostgresql-getcloudpostgresqlbucketlist	pg	not-implemented		
+database-vpostgresql-getcloudpostgresqldatabaselist	pg	implemented	pg databases	
+database-vpostgresql-getcloudpostgresqlimageproductlist	pg	implemented	pg versions	문서에 없는 engineVersionCode 가 온다 — 이미지 코드가 버전 간에 겹쳐 이것으로만 구분된다
+database-vpostgresql-getcloudpostgresqlinstancedetail	pg	implemented	pg get	
+database-vpostgresql-getcloudpostgresqlinstancelist	pg	implemented	pg list	원소는 요약이라 엔진 버전·도메인·백업 설정이 없다(실측) — 상세는 pg get
+database-vpostgresql-getcloudpostgresqlproductlist	pg	implemented	pg specs	
+database-vpostgresql-getcloudpostgresqltargetsubnetlist	pg	not-implemented		
+database-vpostgresql-getcloudpostgresqltargetvpclist	pg	not-implemented		
+database-vpostgresql-getcloudpostgresqluserlist	pg	implemented	pg users	
+database-vpostgresql-getdbserverloglist	pg	not-implemented		
+database-vpostgresql-rebootcloudpostgresqlserverinstance	pg	not-implemented		
 edge-activate	edge	implemented	edge start	요청 형태만 테스트로 고정. 실호출 미검증
 edge-create	edge	not-implemented		
 edge-delete	edge	implemented	edge rm	요청 형태만 테스트로 고정. 실호출 미검증 — 되돌릴 수 없다
@@ -202,7 +279,7 @@ management-subaccount-validatepolicy	subaccount	not-implemented
 networking-vpc-natgateway-createnatgatewayinstance	vpc	not-implemented		
 networking-vpc-natgateway-deletenatgatewayinstance	vpc	not-implemented		
 networking-vpc-natgateway-getnatgatewayinstancedetail	vpc	not-implemented		
-networking-vpc-natgateway-getnatgatewayinstancelist	vpc	not-implemented		
+networking-vpc-natgateway-getnatgatewayinstancelist	vpc	implemented	vpc nat	vpcNo 필터를 받지 않고 조용히 무시한다(실측) — 클라이언트에서 거른다
 networking-vpc-natgateway-setnatgatewaydescription	vpc	not-implemented		
 networking-vpc-networkacl-addnetworkaclinboundrule	vpc	not-implemented		
 networking-vpc-networkacl-addnetworkacloutboundrule	vpc	not-implemented		
@@ -213,8 +290,8 @@ networking-vpc-networkacl-deletenetworkacldenyallowgroup	vpc	not-implemented
 networking-vpc-networkacl-getnetworkacldenyallowgroupdetail	vpc	not-implemented		
 networking-vpc-networkacl-getnetworkacldenyallowgrouplist	vpc	not-implemented		
 networking-vpc-networkacl-getnetworkacldetail	vpc	not-implemented		
-networking-vpc-networkacl-getnetworkacllist	vpc	not-implemented		
-networking-vpc-networkacl-getnetworkaclrulelist	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkacllist	vpc	implemented	vpc nacl	
+networking-vpc-networkacl-getnetworkaclrulelist	vpc	implemented	vpc nacl	NACL 마다 한 번씩 호출한다
 networking-vpc-networkacl-removenetworkaclinboundrule	vpc	not-implemented		
 networking-vpc-networkacl-removenetworkacloutboundrule	vpc	not-implemented		
 networking-vpc-networkacl-setnetworkacldenyallowgroupdescription	vpc	not-implemented		
@@ -225,10 +302,10 @@ networking-vpc-routetable-addroute	vpc	not-implemented
 networking-vpc-routetable-addroutetablesubnet	vpc	not-implemented		
 networking-vpc-routetable-createroutetable	vpc	not-implemented		
 networking-vpc-routetable-deleteroutetable	vpc	not-implemented		
-networking-vpc-routetable-getroutelist	vpc	not-implemented		
+networking-vpc-routetable-getroutelist	vpc	implemented	vpc routes	라우트 테이블마다 한 번씩 호출한다
 networking-vpc-routetable-getroutetabledetail	vpc	not-implemented		
-networking-vpc-routetable-getroutetablelist	vpc	not-implemented		
-networking-vpc-routetable-getroutetablesubnetlist	vpc	not-implemented		
+networking-vpc-routetable-getroutetablelist	vpc	implemented	vpc routes	
+networking-vpc-routetable-getroutetablesubnetlist	vpc	implemented	vpc routes	라우트 테이블마다 한 번씩 호출한다
 networking-vpc-routetable-removeroute	vpc	not-implemented		
 networking-vpc-routetable-removeroutetablesubnet	vpc	not-implemented		
 networking-vpc-routetable-setroutetabledescription	vpc	not-implemented		
@@ -244,7 +321,7 @@ networking-vpc-vpcpeering-acceptorrejectvpcpeering	vpc	not-implemented
 networking-vpc-vpcpeering-createvpcpeeringinstance	vpc	not-implemented		
 networking-vpc-vpcpeering-deletevpcpeeringinstance	vpc	not-implemented		
 networking-vpc-vpcpeering-getvpcpeeringinstancedetail	vpc	not-implemented		
-networking-vpc-vpcpeering-getvpcpeeringinstancelist	vpc	not-implemented		
+networking-vpc-vpcpeering-getvpcpeeringinstancelist	vpc	implemented	vpc peering	
 networking-vpc-vpcpeering-setvpcpeeringdescription	vpc	not-implemented		
 nks-addsubnet	nks	not-implemented		
 nks-clusterauditlog	nks	not-implemented		
