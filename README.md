@@ -83,6 +83,10 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 
 ```sh
 ./ncp vpc list                                  # VPC + subnet
+./ncp vpc routes                                # 라우트 테이블별 subnet·라우트
+./ncp acg get nks-31624-1yuu9e                  # ACG inbound/outbound 규칙
+./ncp server list                               # 서버(NKS 워커 포함)·IP·반납 보호
+./ncp pg get archive-pg17                       # PostgreSQL 서버별 역할·존·스토리지·백업 설정
 ./ncp secret list                               # 시크릿 목록 (값 미노출)
 ./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만
 ./ncp edge purge cdn '/static/*.png'            # 유형을 대상 형식에서 판별

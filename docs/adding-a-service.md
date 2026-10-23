@@ -73,7 +73,7 @@ slug 규칙은 `{category}-{service}-{group}-{action}` (소문자, 구분자 없
 | 스타일 | 응답 바디 | 응답 예시 | 확인된 서비스 |
 |---|---|---|---|
 | **인라인** | 페이지 안에 필드 표 (`content.name` dot 표기) | JSON | Cloud Functions, Secret Manager |
-| **참조** | 데이터타입 페이지로 링크만 | XML | VPC, Server |
+| **참조** | 데이터타입 페이지로 링크만 | 서비스마다 다르다 — VPC 는 XML, Server 는 JSON, PostgreSQL 은 둘 다 | VPC, Server, Cloud DB for PostgreSQL |
 
 인라인이면 그 페이지 하나로 끝난다. **참조 스타일이면 링크를 따라가야 한다.**
 
@@ -160,8 +160,8 @@ getSubnetListResponse = { …, subnetList }
 
 ## 5. 실호출 보정 — 건너뛰지 말 것
 
-참조 스타일 서비스(§2)는 **응답 예시가 XML 뿐이고 JSON 예시가 없다.** 우리는 `responseFormatType=json`
-으로 호출하므로 예시를 그대로 쓸 수 없다. XML 태그 이름이 JSON 키와 1:1로 대응한다는 것은
+참조 스타일 서비스(§2) 중 VPC 처럼 **응답 예시가 XML 뿐인 곳이 있다.** 우리는 `responseFormatType=json`
+으로 호출하므로 그 예시를 그대로 쓸 수 없다. XML 태그 이름이 JSON 키와 1:1로 대응한다는 것은
 VPC 서비스 모듈을 실호출로 검증하며 확인한 사실이지, 문서가 보장하는 게 아니다.
 
 매핑 직후 반드시 한 번 실호출해서 원본 JSON 을 눈으로 본다.
