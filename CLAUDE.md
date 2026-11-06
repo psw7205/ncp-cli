@@ -95,5 +95,6 @@ go build -o ncp .
 
 - [인증키 / 시그니처 생성](https://api.ncloud-docs.com/docs/common-ncpapi) — 원문은 `.md` 접미사
 - 전체 문서 인덱스: `https://api.ncloud-docs.com/llms.txt` (grep 으로 좁혀 쓸 것)
+- 사용 가이드(`guide.ncloud-docs.com`)는 기본 curl UA 를 403 으로 막는다 — 다른 UA 를 주면 `.md` 원문이 온다. 검색·상품 단위 수집은 글로벌 skill `ncloud-docs`
 - 인증 규약과 함정: [`docs/auth.md`](docs/auth.md)
 - 문서 확보·매핑 절차: [`docs/adding-a-service.md`](docs/adding-a-service.md)
