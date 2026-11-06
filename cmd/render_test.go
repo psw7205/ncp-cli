@@ -795,7 +795,7 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 			`{"roleName":"svc","roleType":"Service","roleNo":"r1"}`},
 		{"policy op", policyOpResult{ID: "id1", PolicyIDList: []string{"p1"}},
 			`{"id":"id1","policyIdList":["p1"]}`},
-		{"policy-create", policyCreateResult{PolicyID: "p1", PolicyName: "tempo-bucket-rw"},
+		{"policy-create", policyWriteResult{PolicyID: "p1", PolicyName: "tempo-bucket-rw"},
 			`{"policyId":"p1","policyName":"tempo-bucket-rw"}`},
 		{"policy-delete", policyDeleteResult{PolicyID: "p1", Deleted: true},
 			`{"policyId":"p1","deleted":true}`},

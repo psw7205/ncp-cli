@@ -60,7 +60,7 @@ func policyCommands(app *App) []*cobra.Command {
 				if err != nil {
 					return err
 				}
-				res := policyCreateResult{
+				res := policyWriteResult{
 					PolicyID:          api.Str(d, "policyId"),
 					PolicyName:        api.Str(d, "policyName"),
 					ValidationDetails: api.Objs(d, "validationResult", "details"),
@@ -70,6 +70,31 @@ func policyCommands(app *App) []*cobra.Command {
 					renderValidationDetails(w, res.ValidationDetails)
 					fmt.Fprintf(w, "확인:      ncp subaccount policy-get %s\n", res.PolicyName)
 					fmt.Fprintf(w, "정책 부여: ncp subaccount policy-add <loginId> %s\n", res.PolicyName)
+				})
+			}),
+
+		leaf(spec{line: "subaccount policy-update <file|->", describe: "정책 권한·설명 교체 — 대상은 파일의 policyName, 할당된 정책도 바꿀 수 있다", min: 1, max: 1},
+			func(c *cobra.Command, args []string) error {
+				body, err := readPolicyBody(c, args[0])
+				if err != nil {
+					return err
+				}
+				id, err := sa().ResolvePolicyID(c.Context(), body.PolicyName)
+				if err != nil {
+					return err
+				}
+				d, err := sa().UpdatePolicy(c.Context(), id, body)
+				if err != nil {
+					return err
+				}
+				res := policyWriteResult{
+					PolicyID:          api.Str(d, "policyId"),
+					PolicyName:        body.PolicyName,
+					ValidationDetails: api.Objs(d, "validationResult", "details"),
+				}
+				return app.emit(c, res, func(w io.Writer) {
+					fmt.Fprintf(w, "updated %s id=%s\n", res.PolicyName, res.PolicyID)
+					renderValidationDetails(w, res.ValidationDetails)
 				})
 			}),
 
@@ -109,7 +134,7 @@ func readPolicyBody(c *cobra.Command, src string) (api.PolicyBody, error) {
 	return api.ParsePolicyBody(f)
 }
 
-type policyCreateResult struct {
+type policyWriteResult struct {
 	PolicyID          string           `json:"policyId"`
 	PolicyName        string           `json:"policyName"`
 	ValidationDetails []map[string]any `json:"validationDetails,omitempty"`

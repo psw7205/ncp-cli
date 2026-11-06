@@ -432,3 +432,36 @@ func TestSubAccountDeletePolicyAcceptsEmptyOK(t *testing.T) {
 	h = newHarness(t, rawStub(500, ""))
 	wantErr(t, h.sub().DeletePolicy(t.Context(), testPolicyID), "500")
 }
+
+// 수정 바디에는 policyName·tags 가 없다. tags 는 조용히 버리지 않고 요청 전에 거부한다.
+func TestSubAccountUpdatePolicyBody(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{
+		"policyId": testPolicyID, "validationResult": map[string]any{"details": []any{}, "success": true},
+	}))
+	body := mustPolicy(t, `{"policyName":"tempo-bucket-rw","description":"tempo only","permissions":[{"effect":"Allow",
+		"targets":[{"product":"NcloudStorage","actions":["*"],"resourceNrns":["nrn:b"]}]}]}`)
+	if _, err := h.sub().UpdatePolicy(t.Context(), testPolicyID, body); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("PUT /api/v1/policies/" + testPolicyID)
+	h.wantBody(0, `{"description":"tempo only","permissions":[{"effect":"Allow","targets":[{"product":"NcloudStorage",`+
+		`"actions":["*"],"resourceNrns":["nrn:b"]}]}]}`)
+
+	h = newHarness(t)
+	_, err := h.sub().UpdatePolicy(t.Context(), testPolicyID, mustPolicy(t, testPolicyJSON))
+	wantErr(t, err, "tags 는 정책 수정으로 바꿀 수 없다")
+	if len(h.calls) != 0 {
+		t.Errorf("요청 전에 거부해야 한다: %v", h.tails())
+	}
+}
+
+// 서버는 condition 값으로 단일 문자열도 받는다 — 배열만 받게 하면 유효한 정책을 로컬에서 막는다.
+func TestParsePolicyBodyPassesScalarConditionValue(t *testing.T) {
+	b := mustPolicy(t, `{"policyName":"p","permissions":[{"effect":"Allow","targets":[],
+		"condition":{"StringEquals":{"ncp:principalName":"abc"}}}]}`)
+	h := newHarness(t, ok(map[string]any{"success": true}))
+	if _, err := h.sub().ValidatePolicy(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	h.wantBody(0, `{"policyName":"p","permissions":[{"effect":"Allow","targets":[],"condition":{"StringEquals":{"ncp:principalName":"abc"}}}]}`)
+}

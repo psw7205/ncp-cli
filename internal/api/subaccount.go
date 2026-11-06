@@ -355,6 +355,24 @@ func (s *SubAccount) CreatePolicy(ctx context.Context, body PolicyBody) (map[str
 	return d, nil
 }
 
+// UpdatePolicy 는 permissions 를 통째로 바꾼다. description 을 빼면 기존 설명이 남는다(실호출 확인).
+// 수정 바디에는 policyName·tags 가 없다 — 이름은 바꿀 수 없고 태그는 별도 API 다.
+func (s *SubAccount) UpdatePolicy(ctx context.Context, id string, body PolicyBody) (map[string]any, error) {
+	if len(body.Tags) > 0 {
+		return nil, errors.New("tags 는 정책 수정으로 바꿀 수 없다 — 파일에서 tags 를 뺀다")
+	}
+	d, err := s.callObj(ctx, "PUT", policyPath(id, ""), policyUpdateBody{
+		Description: body.Description, Permissions: body.Permissions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if Str(d, "policyId") == "" {
+		return nil, &APIError{Raw: "정책이 수정되지 않았다 — " + compact(d)}
+	}
+	return d, nil
+}
+
 // ValidatePolicy 의 URI 는 단수형 /policy/validation 이다. 문서의 curl 예시
 // (/policy/{id}?withPermissions=true)는 요청 형식 표와 다르고, 표가 맞다.
 func (s *SubAccount) ValidatePolicy(ctx context.Context, body PolicyBody) (map[string]any, error) {
@@ -410,15 +428,21 @@ type PolicyBody struct {
 }
 
 type PolicyPermission struct {
-	Effect    string                      `json:"effect"`
-	Targets   []PolicyTarget              `json:"targets"`
-	Condition map[string]map[string][]any `json:"condition,omitempty"`
+	Effect  string         `json:"effect"`
+	Targets []PolicyTarget `json:"targets"`
+	// 값은 배열이 문서 형식이지만 서버는 단일 문자열도 받는다(유효성 확인 실호출). 형식 판정은 서버에 맡긴다.
+	Condition map[string]map[string]any `json:"condition,omitempty"`
 }
 
 type PolicyTarget struct {
 	Product      string   `json:"product"`
 	Actions      []string `json:"actions"`
 	ResourceNrns []string `json:"resourceNrns"`
+}
+
+type policyUpdateBody struct {
+	Description string             `json:"description,omitempty"`
+	Permissions []PolicyPermission `json:"permissions"`
 }
 
 type policyValidateBody struct {

@@ -213,7 +213,7 @@ management-subaccount-checkloginid	subaccount	not-implemented
 management-subaccount-checkpassword	subaccount	not-implemented		
 management-subaccount-createaccesskey	subaccount	implemented	subaccount key-create	Secret Key 는 이 출력에서만 볼 수 있다
 management-subaccount-creategroup	subaccount	not-implemented		
-management-subaccount-createpolicy	subaccount	implemented	subaccount policy-create	본문은 요청 바디 JSON 파일 또는 stdin. 모르는 필드는 로컬에서 거부한다
+management-subaccount-createpolicy	subaccount	implemented	subaccount policy-create	본문은 요청 바디 JSON 파일 또는 stdin. 모르는 필드는 로컬에서 거부한다. Ncloud Storage 버킷 범위는 Resource Manager 의 버킷 NRN(Bucket/<uuid>) 하나로 버킷·객체 액션이 모두 적용되고, Bucket/<버킷 이름> 은 매칭되지 않아 거부된다 (실호출 확인)
 management-subaccount-createrole	subaccount	partial	subaccount role-create	sessionExpirationSec 은 Account 타입에만 3600 으로 보낸다. 적용 대상(entities)은 붙이지 않는다
 management-subaccount-createsubaccount	subaccount	partial	subaccount create	API 전용 계정만 만든다 — canConsoleAccess=false, needPasswordGenerate=true. 응답의 generatedPassword 는 출력하지 않는다
 management-subaccount-deletegroup	subaccount	not-implemented		
@@ -273,7 +273,7 @@ management-subaccount-switchablerole-delete	subaccount	not-implemented
 management-subaccount-switchablerole-get	subaccount	not-implemented		
 management-subaccount-switchablerole-post	subaccount	not-implemented		
 management-subaccount-switchablerole-put	subaccount	not-implemented		
-management-subaccount-updatepolicy	subaccount	not-implemented		
+management-subaccount-updatepolicy	subaccount	implemented	subaccount policy-update	대상은 파일의 policyName. description 을 빼면 기존 설명이 남는다 (실호출 확인). tags 는 바꿀 수 없어 거부한다
 management-subaccount-updaterole	subaccount	not-implemented		
 management-subaccount-validatepolicy	subaccount	implemented	subaccount policy-validate	문서 curl 예시의 URI 가 표와 다르다 — 표의 /api/v1/policy/validation 이 맞다 (실호출 확인). success:false 는 실패가 아니라 결과다
 networking-vpc-natgateway-createnatgatewayinstance	vpc	not-implemented		
