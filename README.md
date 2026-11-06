@@ -93,6 +93,8 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ./ncp edge sign cdn '/img/*' 600                # 서명 URL 토큰
 ./ncp edge stats cdn 7d                         # 요청·트래픽·오프로드 (기간은 ISO 8601 또는 24h·7d)
 ./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
+./ncp subaccount policy-validate policy.json    # 생성 전 확인 — 유효하지 않으면 exit 1
+./ncp subaccount policy-create policy.json      # 본문은 createpolicy 요청 바디 JSON ('-' 는 stdin)
 ./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
 ./ncp billing products 202608 202609            # 서비스별 청구 비용 (최대 3개월)
 ./ncp insight query 'server(vpc)' avg_cpu_used_rto instanceNo=12345678 from=6h

@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const (
 	testAccountID = "89b556d0-1234-4abc-8def-0123456789ab"
@@ -327,4 +330,105 @@ func TestSubAccountResolvesEachPolicy(t *testing.T) {
 	if len(ids) != 2 || ids[0] != "p1" || ids[1] != "p2" {
 		t.Fatalf("ids = %v", ids)
 	}
+}
+
+const testPolicyJSON = `{
+  "policyName": "tempo-bucket-rw",
+  "permissions": [{
+    "effect": "Allow",
+    "targets": [{"product": "NcloudStorage", "actions": ["View*", "Change*"],
+                 "resourceNrns": ["nrn:PUB:NcloudStorage:KR:1234567:Bucket/63de4ed8-4c3b-4c38-9ca5-2f604adf87d3"]}],
+    "condition": {"DateLessThan": {"ncp:epochTime": [1893456000123]}}
+  }],
+  "tags": {"env": "prod"}
+}`
+
+func mustPolicy(t *testing.T, src string) PolicyBody {
+	t.Helper()
+	b, err := ParsePolicyBody(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// 필드 순서·omitempty·condition 의 연산자→키→값 중첩이 문서의 요청 바디 그대로 나가야 한다.
+func TestSubAccountCreatePolicyBody(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{
+		"policyId": testPolicyID, "policyName": "tempo-bucket-rw",
+		"validationResult": map[string]any{"details": []any{}, "success": true},
+	}))
+
+	if _, err := h.sub().CreatePolicy(t.Context(), mustPolicy(t, testPolicyJSON)); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/policies")
+	h.wantBody(0, `{"policyName":"tempo-bucket-rw","permissions":[{"effect":"Allow","targets":[{"product":"NcloudStorage",`+
+		`"actions":["View*","Change*"],"resourceNrns":["nrn:PUB:NcloudStorage:KR:1234567:Bucket/63de4ed8-4c3b-4c38-9ca5-2f604adf87d3"]}],`+
+		`"condition":{"DateLessThan":{"ncp:epochTime":[1893456000123]}}}],"tags":{"env":"prod"}}`)
+}
+
+func TestSubAccountCreatePolicyWithoutIDFails(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{
+		"validationResult": map[string]any{"success": false, "details": []any{map[string]any{"type": "ERROR", "code": "iam.policy.invalidProduct"}}},
+	}))
+
+	_, err := h.sub().CreatePolicy(t.Context(), mustPolicy(t, testPolicyJSON))
+	wantErr(t, err, "정책이 생성되지 않았다 — ")
+	wantErr(t, err, "iam.policy.invalidProduct")
+}
+
+// 오타 필드를 조용히 버리면 condition 이 빠진, 의도보다 넓은 정책이 생성까지 성공한다.
+func TestParsePolicyBodyRejectsUnknownFieldsAndTrailingContent(t *testing.T) {
+	_, err := ParsePolicyBody(strings.NewReader(`{"policyName":"p","permissions":[{"effect":"Allow","targets":[],"conditon":{}}]}`))
+	wantErr(t, err, `unknown field "conditon"`)
+
+	_, err = ParsePolicyBody(strings.NewReader(`{"policyName":"p","permissions":[]} {"policyName":"q"}`))
+	wantErr(t, err, "객체 하나만 둔다")
+}
+
+// 유효하지 않은 정책의 { success: false } 는 실패가 아니라 확인 결과다. URI 는 문서 curl 예시가
+// 아니라 요청 형식 표의 단수형이고, 유효성 확인 바디에는 tags 가 없다.
+func TestSubAccountValidatePolicyReturnsInvalidResult(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{
+		"success": false,
+		"details": []any{map[string]any{"type": "ERROR", "code": "iam.policy.invalidAction"}},
+	}))
+
+	d, err := h.sub().ValidatePolicy(t.Context(), mustPolicy(t, testPolicyJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Bool(d, "success") || len(Objs(d, "details")) != 1 {
+		t.Fatalf("got %v", d)
+	}
+	h.wantTails("POST /api/v1/policy/validation")
+	if strings.Contains(h.calls[0].Body, "tags") {
+		t.Errorf("tags 가 실렸다: %s", h.calls[0].Body)
+	}
+}
+
+func TestSubAccountPolicyGetAsksForPermissions(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"policyId": testPolicyID}))
+
+	if _, err := h.sub().Policy(t.Context(), testPolicyID); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/policies/" + testPolicyID + "?withPermissions=true")
+}
+
+// 정책 삭제의 성공 응답은 { success } 없는 빈 본문 200 이다. 실패는 여전히 errorCode 로 온다.
+func TestSubAccountDeletePolicyAcceptsEmptyOK(t *testing.T) {
+	h := newHarness(t, rawStub(200, ""))
+	if err := h.sub().DeletePolicy(t.Context(), testPolicyID); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/policies/" + testPolicyID)
+
+	h = newHarness(t, rawStub(400, `{"errorCode":404,"message":"등록되지 않은 정책입니다."}`))
+	err := h.sub().DeletePolicy(t.Context(), testPolicyID)
+	wantErr(t, err, "404 등록되지 않은 정책입니다.")
+
+	h = newHarness(t, rawStub(500, ""))
+	wantErr(t, h.sub().DeletePolicy(t.Context(), testPolicyID), "500")
 }

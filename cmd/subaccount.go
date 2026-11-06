@@ -141,6 +141,7 @@ func newSubaccount(app *App) *cobra.Command {
 				return app.emit(c, policies, func(w io.Writer) { renderPolicies(w, policies, word) })
 			}),
 	)
+	subs = append(subs, policyCommands(app)...)
 
 	return service("subaccount", "Sub Account — 서브 계정·역할·그룹·정책 조회, Access Key·정책·역할 관리", subs...)
 }

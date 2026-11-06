@@ -481,6 +481,38 @@ func TestRenderRoles(t *testing.T) {
 	wantLines(t, render(func(w *bytes.Buffer) { renderRoles(w, nil, "deploy") }), "(역할 'deploy' 검색 결과 없음)")
 }
 
+func TestRenderPolicy(t *testing.T) {
+	d := obj(t, `{"policyName":"tempo-bucket-rw","policyId":"p1","policyType":"USER_CREATED","policyDesc":"",
+		"nrn":"nrn:PUB:IAM::1234567:Policy/p1","permissions":[
+		{"effect":"Allow","condition":{},"targets":[
+			{"product":"NcloudStorage","actions":["View*","Change*"],"resourceNrns":["nrn:a","nrn:b"]}]},
+		{"effect":"Deny","condition":{"StringEquals":{"ncp:principalName":["abc"]}},"targets":[
+			{"product":"VPCServer","actions":["*"],"resourceNrns":["*"]}]}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderPolicy(w, d) }),
+		"policyName  tempo-bucket-rw",
+		"policyId    p1",
+		"type        USER_CREATED",
+		"desc        -",
+		"nrn         nrn:PUB:IAM::1234567:Policy/p1",
+		"permission  Allow NcloudStorage View*,Change* on nrn:a,nrn:b",
+		"permission  Deny VPCServer * on *",
+		`  condition {"StringEquals":{"ncp:principalName":["abc"]}}`,
+	)
+}
+
+func TestRenderPolicyValidation(t *testing.T) {
+	bad := obj(t, `{"success":false,"details":[
+		{"type":"ERROR","code":"iam.policy.invalidAction","location":"permissions[0].targets[0].actions[0]","message":"유효한 액션이 아닙니다."},
+		{"type":"WARNING","code":"iam.policy.missingRelatedAction","location":"","message":"연관액션이 누락되었습니다."}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPolicyValidation(w, bad) }),
+		"invalid",
+		"  ERROR iam.policy.invalidAction at permissions[0].targets[0].actions[0]: 유효한 액션이 아닙니다.",
+		"  WARNING iam.policy.missingRelatedAction: 연관액션이 누락되었습니다.",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPolicyValidation(w, obj(t, `{"success":true}`)) }), "valid")
+}
+
 // ── edge sign ────────────────────────────────────────────────────────────────
 
 func edgeWithAuth(t *testing.T, auth string) map[string]any {
@@ -763,6 +795,10 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 			`{"roleName":"svc","roleType":"Service","roleNo":"r1"}`},
 		{"policy op", policyOpResult{ID: "id1", PolicyIDList: []string{"p1"}},
 			`{"id":"id1","policyIdList":["p1"]}`},
+		{"policy-create", policyCreateResult{PolicyID: "p1", PolicyName: "tempo-bucket-rw"},
+			`{"policyId":"p1","policyName":"tempo-bucket-rw"}`},
+		{"policy-delete", policyDeleteResult{PolicyID: "p1", Deleted: true},
+			`{"policyId":"p1","deleted":true}`},
 		{"acg rule-add", acgRuleResult{AccessControlGroupNo: "330562", VpcNo: "131974", Direction: "inbound",
 			Protocol: "TCP", IPBlock: "10.0.0.0/8", PortRange: "22", Action: "added"},
 			`{"accessControlGroupNo":"330562","vpcNo":"131974","direction":"inbound","protocolTypeCode":"TCP","ipBlock":"10.0.0.0/8","portRange":"22","action":"added"}`},

@@ -103,7 +103,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | VPC · Server (ACG · NIC 포함) · Cloud DB for PostgreSQL | `{action}Response.{resource}List` | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Secret Manager | `{ code, data }` → `data ?? {}` | 없음 |
 | Global Edge | `{ code, message, result }` | `code != "0000"` |
-| Sub Account | 래퍼 없음. 목록 `{ page, items, isLast }`, 키 조회는 배열 | `errorCode` 존재(**HTTP 검사보다 먼저**), `success == false` |
+| Sub Account | 래퍼 없음. 목록 `{ page, items, isLast }`, 키 조회는 배열. 정책 삭제는 빈 본문 200 | `errorCode` 존재(**HTTP 검사보다 먼저**), `success == false` — 정책 유효성 확인만 예외로, `success: false` 가 확인 결과다 |
 | NKS | 리소스 키 하나짜리 객체. 버전 조회만 맨몸 배열 | 없음 |
 | Billing | `{action}Response.{resource}List` (VPC 와 같다) | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Cloud Insight | 래퍼 없음. 배열 또는 객체 | 4xx + `{ code, msg }` (**HTTP 검사보다 먼저**) |

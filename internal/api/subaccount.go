@@ -12,8 +12,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -33,26 +35,12 @@ func NewSubAccount(c *Client) *SubAccount {
 }
 
 func (s *SubAccount) call(ctx context.Context, method, path string, body any) (any, error) {
-	ctx, cancel := context.WithTimeout(ctx, subAccountTimeout)
-	defer cancel()
-
-	r, err := s.c.Request(ctx, s.host, method, path, body)
+	v, err := s.callNoSuccessCheck(ctx, method, path, body)
 	if err != nil {
 		return nil, err
 	}
-	m, isObj := r.JSON.(map[string]any)
-
-	// 실패는 { errorCode, message } 로 온다. 4xx 원문 text 보다 구체적이라 HTTP 검사보다 먼저 본다.
-	if isObj {
-		if code, has := m["errorCode"]; has {
-			return nil, &APIError{Raw: strings.TrimSpace(AsStr(code) + " " + Str(m, "message"))}
-		}
-	}
-	if !r.OK || r.JSON == nil {
-		return nil, &HTTPError{Status: r.Status, Text: r.Text}
-	}
 	// 상태코드만 보면 삭제 실패가 성공 메시지가 된다.
-	if isObj {
+	if m, isObj := v.(map[string]any); isObj {
 		if ok, isBool := m["success"].(bool); isBool && !ok {
 			msg := Str(m, "message")
 			if msg == "" {
@@ -60,6 +48,28 @@ func (s *SubAccount) call(ctx context.Context, method, path string, body any) (a
 			}
 			return nil, &APIError{Raw: msg}
 		}
+	}
+	return v, nil
+}
+
+// callNoSuccessCheck 는 success 검사를 뺀 call 이다. 정책 유효성 확인은 유효하지 않은 정책을
+// `{ success: false, details }` 로 답하는데, 그것은 실패가 아니라 조회 결과다.
+func (s *SubAccount) callNoSuccessCheck(ctx context.Context, method, path string, body any) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, subAccountTimeout)
+	defer cancel()
+
+	r, err := s.c.Request(ctx, s.host, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	// 실패는 { errorCode, message } 로 온다. 4xx 원문 text 보다 구체적이라 HTTP 검사보다 먼저 본다.
+	if m, isObj := r.JSON.(map[string]any); isObj {
+		if code, has := m["errorCode"]; has {
+			return nil, &APIError{Raw: strings.TrimSpace(AsStr(code) + " " + Str(m, "message"))}
+		}
+	}
+	if !r.OK || r.JSON == nil {
+		return nil, &HTTPError{Status: r.Status, Text: r.Text}
 	}
 	return r.JSON, nil
 }
@@ -321,6 +331,100 @@ func (s *SubAccount) Policies(ctx context.Context, searchWord string) ([]map[str
 		q = "searchColumn=policyName&searchWord=" + encodeURIComponent(searchWord)
 	}
 	return s.listAll(ctx, "/api/v1/policies", q)
+}
+
+func policyPath(id, suffix string) string {
+	return "/api/v1/policies/" + encodeURIComponent(id) + suffix
+}
+
+// Policy 는 권한 본문까지 받는다. withPermissions 를 빼면 기본값 false 라 permissions 가 없다.
+func (s *SubAccount) Policy(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", policyPath(id, "?withPermissions=true"), nil)
+}
+
+// CreatePolicy 의 응답은 validationResult 를 함께 준다. 성공 응답은 policyId 를 반드시 담으므로
+// 그것이 없으면 유효성 실패로 보고 결과를 에러에 싣는다.
+func (s *SubAccount) CreatePolicy(ctx context.Context, body PolicyBody) (map[string]any, error) {
+	d, err := s.callObj(ctx, "POST", "/api/v1/policies", body)
+	if err != nil {
+		return nil, err
+	}
+	if Str(d, "policyId") == "" {
+		return nil, &APIError{Raw: "정책이 생성되지 않았다 — " + compact(d)}
+	}
+	return d, nil
+}
+
+// ValidatePolicy 의 URI 는 단수형 /policy/validation 이다. 문서의 curl 예시
+// (/policy/{id}?withPermissions=true)는 요청 형식 표와 다르고, 표가 맞다.
+func (s *SubAccount) ValidatePolicy(ctx context.Context, body PolicyBody) (map[string]any, error) {
+	// 유효성 확인 바디에는 tags 가 없다.
+	v, err := s.callNoSuccessCheck(ctx, "POST", "/api/v1/policy/validation", policyValidateBody{
+		PolicyName: body.PolicyName, Description: body.Description, Permissions: body.Permissions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("응답이 객체가 아니다: %s", truncate(AsStr(v), 200))
+	}
+	return m, nil
+}
+
+// DeletePolicy — 서브 계정·그룹·역할에 할당된 정책은 삭제되지 않는다.
+// 다른 삭제와 달리 성공 응답이 `{ success }` 없는 빈 본문의 200 이다(실호출 확인).
+func (s *SubAccount) DeletePolicy(ctx context.Context, id string) error {
+	_, err := s.call(ctx, "DELETE", policyPath(id, ""), nil)
+	var he *HTTPError
+	if errors.As(err, &he) && he.Status == 200 && strings.TrimSpace(he.Text) == "" {
+		return nil
+	}
+	return err
+}
+
+// ParsePolicyBody 는 정책 JSON 을 요청 바디 구조체로 읽는다. 모르는 필드를 거부한다 —
+// 구조체 디코딩은 오타 필드(`resourceNrn`, `conditon`)를 조용히 버리는데, condition 이 빠진
+// 정책은 의도보다 넓은 권한으로 생성까지 성공한다.
+func ParsePolicyBody(r io.Reader) (PolicyBody, error) {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	// condition 값의 숫자를 입력 그대로 보낸다 — float64 를 거치면 2^53 을 넘는 정수가 바뀐다.
+	dec.UseNumber()
+	var b PolicyBody
+	if err := dec.Decode(&b); err != nil {
+		return PolicyBody{}, fmt.Errorf("정책 JSON 을 읽을 수 없다: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return PolicyBody{}, errors.New("정책 JSON 뒤에 다른 내용이 있다 — 객체 하나만 둔다")
+	}
+	return b, nil
+}
+
+// PolicyBody 는 정책 생성 요청 바디다 (createpolicy §요청 바디).
+type PolicyBody struct {
+	PolicyName  string             `json:"policyName"`
+	Description string             `json:"description,omitempty"`
+	Permissions []PolicyPermission `json:"permissions"`
+	Tags        map[string]string  `json:"tags,omitempty"`
+}
+
+type PolicyPermission struct {
+	Effect    string                      `json:"effect"`
+	Targets   []PolicyTarget              `json:"targets"`
+	Condition map[string]map[string][]any `json:"condition,omitempty"`
+}
+
+type PolicyTarget struct {
+	Product      string   `json:"product"`
+	Actions      []string `json:"actions"`
+	ResourceNrns []string `json:"resourceNrns"`
+}
+
+type policyValidateBody struct {
+	PolicyName  string             `json:"policyName"`
+	Description string             `json:"description,omitempty"`
+	Permissions []PolicyPermission `json:"permissions"`
 }
 
 type subAccountCreateBody struct {
