@@ -135,6 +135,145 @@ func TestRenderPeerings(t *testing.T) {
 		"(region KR 에 VPC Peering 없음)")
 }
 
+// 라우트 테이블 subnet 목록(getRouteTableSubnetList)에는 usageType 이 없어 유형만 찍힌다.
+func TestRenderVPCSubnetRouteTable(t *testing.T) {
+	v := obj(t, `{"vpcNo":"1234","vpcName":"main","ipv4CidrBlock":"10.0.0.0/16","vpcStatus":{"code":"RUN"},
+		"regionCode":"KR","createDate":"2026-01-12T11:42:28+0900",
+		"subnetList":[{"subnetNo":"5678","subnetName":"pub","zoneCode":"KR-1","subnet":"10.0.1.0/24",
+			"subnetType":{"code":"PUBLIC"},"usageType":{"code":"GEN"}}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderVPC(w, v) }),
+		"name        main",
+		"no          1234",
+		"cidr        10.0.0.0/16",
+		"status      RUN",
+		"region      KR",
+		"created     2026-01-12T11:42:28+0900",
+		"subnet      pub subnetNo=5678 10.0.1.0/24 zone=KR-1 PUBLIC/GEN",
+	)
+
+	s := obj(t, `{"subnetNo":"5678","subnetName":"pub","vpcNo":"1234","zoneCode":"KR-1","subnet":"10.0.1.0/24",
+		"subnetStatus":{"code":"RUN"},"subnetType":{"code":"PUBLIC"},"usageType":{"code":"GEN"},
+		"networkAclNo":"42","createDate":"2026-01-12T11:42:34+0900"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderSubnet(w, s) }),
+		"name        pub",
+		"no          5678",
+		"cidr        10.0.1.0/24",
+		"type        PUBLIC/GEN",
+		"status      RUN",
+		"zone        KR-1 vpcNo=1234",
+		"networkAcl  42",
+		"created     2026-01-12T11:42:34+0900",
+	)
+
+	rt := obj(t, `{"routeTableNo":"77","routeTableName":"priv","vpcNo":"1234","isDefault":true,
+		"supportedSubnetType":{"code":"PRIVATE"},"routeTableStatus":{"code":"RUN"},"routeTableDescription":"",
+		"subnetList":[{"subnetNo":"5679","subnetName":"app","subnet":"10.0.2.0/24","zoneCode":"KR-1",
+			"subnetType":{"code":"PRIVATE"}}],
+		"routeList":[{"destinationCidrBlock":"0.0.0.0/0","targetType":{"code":"NATGW"},"targetName":"gw","targetNo":"119"},
+			{"destinationCidrBlock":"10.0.0.0/16","targetType":{"code":"LOCAL"},"targetName":"LOCAL","targetNo":""}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderRouteTable(w, rt) }),
+		"name        priv",
+		"no          77",
+		"type        PRIVATE default=Y",
+		"status      RUN",
+		"vpcNo       1234",
+		"subnet      app subnetNo=5679 10.0.2.0/24 zone=KR-1 PRIVATE",
+		"route       0.0.0.0/0 -> NATGW gw(119)",
+		"route       10.0.0.0/16 -> LOCAL LOCAL",
+	)
+}
+
+// 규칙 필드는 문서(common-vapidatatype-networkaclrule) 기준이다 — 실계정 NACL 에 규칙이 없어 실물 대조를 못 했다.
+func TestRenderNetworkACL(t *testing.T) {
+	a := obj(t, `{"networkAclNo":"42","networkAclName":"web","vpcNo":"1234","isDefault":false,
+		"networkAclStatus":{"code":"RUN"},"networkAclDescription":"edge","createDate":"2026-01-12T11:42:28+0900",
+		"subnetList":[],
+		"networkAclRuleList":[
+		{"priority":0,"protocolType":{"code":"TCP"},"portRange":"22","ruleAction":{"code":"ALLOW"},
+		 "ipBlock":"10.0.0.0/8","networkAclRuleType":{"code":"INBND"},"networkAclRuleDescription":"ssh"},
+		{"priority":10,"protocolType":{"code":"ICMP"},"ruleAction":{"code":"DROP"},
+		 "ipBlock":"","denyAllowGroupNo":"88","networkAclRuleType":{"code":"INBND"}}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNetworkACL(w, a) }),
+		"name        web",
+		"no          42",
+		"status      RUN",
+		"default     N",
+		"vpcNo       1234",
+		"description edge",
+		"created     2026-01-12T11:42:28+0900",
+		"subnet      -",
+		"inbound",
+		"  priority=0 TCP ip=10.0.0.0/8 port=22 ALLOW ssh",
+		"  priority=10 ICMP group=88 port=- DROP",
+		"outbound",
+		"  (없음)",
+	)
+}
+
+// Deny-Allow Group 필드는 문서 기준이다 — 실계정에 그룹이 없어 실물 대조를 못 했다.
+func TestRenderDenyAllowGroups(t *testing.T) {
+	g := obj(t, `{"networkAclDenyAllowGroupNo":"40","networkAclDenyAllowGroupName":"blocked",
+		"networkAclDenyAllowGroupStatus":{"code":"RUN"},"vpcNo":"1234","ipList":["10.0.0.1","10.0.0.2"],
+		"networkAclDenyAllowGroupDescription":"","createDate":"2021-01-25T19:40:48+0900","isApplied":true}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderDenyAllowGroups(w, []map[string]any{g}, "region KR") }),
+		"blocked networkAclDenyAllowGroupNo=40 vpcNo=1234 applied=Y (RUN)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderDenyAllowGroups(w, nil, "region KR vpcNo=1") }),
+		"(region KR vpcNo=1 에 Deny-Allow Group 없음)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderDenyAllowGroup(w, g) }),
+		"name        blocked",
+		"no          40",
+		"status      RUN",
+		"applied     Y",
+		"vpcNo       1234",
+		"created     2021-01-25T19:40:48+0900",
+		"ip          10.0.0.1, 10.0.0.2",
+	)
+}
+
+// 보조 IP 는 natGatewayIpList 에만 있다 — 최상위 privateIp·publicIp 는 PRIMARY 와 같다.
+func TestRenderNatGateway(t *testing.T) {
+	g := obj(t, `{"natGatewayName":"gw","natGatewayInstanceNo":"119","natGatewayType":{"code":"PBLIP"},
+		"natGatewayInstanceStatus":{"code":"RUN"},"natGatewayInstanceStatusName":"Running",
+		"natGatewayInstanceOperation":{"code":"NULL"},"zoneCode":"KR-1","subnetName":"nat","subnetNo":"282",
+		"vpcName":"main","vpcNo":"1234","privateIp":"10.0.102.6","publicIp":"211.0.0.1",
+		"natGatewayDescription":"","createDate":"2026-01-12T11:42:46+0900",
+		"natGatewayIpList":[{"type":"PRIMARY","privateIp":"10.0.102.6","publicIp":"211.0.0.1","publicIpInstanceNo":"901"},
+			{"type":"SECONDARY","privateIp":"10.0.102.7","publicIp":"211.0.0.2","publicIpInstanceNo":"902"}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNatGateway(w, g) }),
+		"name        gw",
+		"no          119",
+		"type        PBLIP",
+		"status      Running [RUN] op=NULL",
+		"zone        KR-1 vpc=main(1234) subnet=nat(282)",
+		"ip          PRIMARY private=10.0.102.6 public=211.0.0.1(901)",
+		"ip          SECONDARY private=10.0.102.7 public=211.0.0.2(902)",
+		"created     2026-01-12T11:42:46+0900",
+	)
+}
+
+// 필드는 문서 응답 예시 기준이다 — 실계정에 피어링이 없어 실물 대조를 못 했다. 데이터타입 표의
+// sourceVcNo 는 예시의 sourceVpcNo 와 어긋나 예시를 따른다.
+func TestRenderPeering(t *testing.T) {
+	p := obj(t, `{"vpcPeeringInstanceNo":"62","vpcPeeringName":"a-b","regionCode":"KR",
+		"createDate":"2020-08-05T20:53:16+0900","lastModifyDate":"2020-08-05T20:53:16+0900",
+		"vpcPeeringInstanceStatus":{"code":"RUN"},"vpcPeeringInstanceStatusName":"Running",
+		"vpcPeeringInstanceOperation":{"code":"NULL"},
+		"sourceVpcNo":"1","sourceVpcName":"a","sourceVpcIpv4CidrBlock":"10.1.0.0/16","sourceVpcLoginId":"owner-a",
+		"targetVpcNo":"2","targetVpcName":"b","targetVpcIpv4CidrBlock":"10.2.0.0/16","targetVpcLoginId":"owner-b",
+		"vpcPeeringDescription":"","hasReverseVpcPeering":false,"isBetweenAccounts":true,"reverseVpcPeeringInstanceNo":""}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPeering(w, p) }),
+		"name         a-b",
+		"no           62",
+		"status       Running [RUN] op=NULL",
+		"source       a(1) 10.1.0.0/16 owner=owner-a",
+		"target       b(2) 10.2.0.0/16 owner=owner-b",
+		"crossAccount Y",
+		"reverse      N -",
+		"created      2020-08-05T20:53:16+0900",
+		"modified     2020-08-05T20:53:16+0900",
+	)
+}
+
 // 대상은 CIDR 또는 ACG 번호, port 는 TCP·UDP 에만 있다 — 설명은 사이 공백째로 잇는다.
 func TestRenderACG(t *testing.T) {
 	a := obj(t, `{"accessControlGroupNo":"330562","accessControlGroupName":"nks-acg","isDefault":false,"vpcNo":"131974",

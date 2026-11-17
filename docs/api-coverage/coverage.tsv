@@ -278,7 +278,7 @@ management-subaccount-updaterole	subaccount	not-implemented
 management-subaccount-validatepolicy	subaccount	implemented	subaccount policy-validate	문서 curl 예시의 URI 가 표와 다르다 — 표의 /api/v1/policy/validation 이 맞다 (실호출 확인). success:false 는 실패가 아니라 결과다
 networking-vpc-natgateway-createnatgatewayinstance	vpc	not-implemented		
 networking-vpc-natgateway-deletenatgatewayinstance	vpc	not-implemented		
-networking-vpc-natgateway-getnatgatewayinstancedetail	vpc	not-implemented		
+networking-vpc-natgateway-getnatgatewayinstancedetail	vpc	implemented	vpc nat-get	문서는 형식 파라미터를 output(json 기본값)으로 적는다. responseFormatType=json 을 보내면 JSON 이 온다(실측). 없는 번호도 200 + 빈 목록이다
 networking-vpc-natgateway-getnatgatewayinstancelist	vpc	implemented	vpc nat	vpcNo 필터를 받지 않고 조용히 무시한다(실측) — 클라이언트에서 거른다
 networking-vpc-natgateway-setnatgatewaydescription	vpc	not-implemented		
 networking-vpc-networkacl-addnetworkaclinboundrule	vpc	not-implemented		
@@ -287,9 +287,9 @@ networking-vpc-networkacl-createnetworkacl	vpc	not-implemented
 networking-vpc-networkacl-createnetworkacldenyallowgroup	vpc	not-implemented		
 networking-vpc-networkacl-deletenetworkacl	vpc	not-implemented		
 networking-vpc-networkacl-deletenetworkacldenyallowgroup	vpc	not-implemented		
-networking-vpc-networkacl-getnetworkacldenyallowgroupdetail	vpc	not-implemented		
-networking-vpc-networkacl-getnetworkacldenyallowgrouplist	vpc	not-implemented		
-networking-vpc-networkacl-getnetworkacldetail	vpc	not-implemented		
+networking-vpc-networkacl-getnetworkacldenyallowgroupdetail	vpc	implemented	vpc nacl-group-get	문서 예시상 ipList 는 상세에만 있어 이름 경로도 상세를 부른다. 없는 번호도 200 + 빈 목록이다(실측)
+networking-vpc-networkacl-getnetworkacldenyallowgrouplist	vpc	implemented	vpc nacl-groups	없는 vpcNo 도 권한 오류가 아니라 빈 목록이다(실측). 계정에 그룹이 없어 원소와 vpcNo 필터 적용 여부는 미대조. pageNo 는 보내지 않는다
+networking-vpc-networkacl-getnetworkacldetail	vpc	implemented	vpc nacl-get	없는 번호도 200 + 빈 목록이다(실측). 규칙·적용 subnet 은 상세에 없어 목록 API 로 붙인다
 networking-vpc-networkacl-getnetworkacllist	vpc	implemented	vpc nacl	
 networking-vpc-networkacl-getnetworkaclrulelist	vpc	implemented	vpc nacl	NACL 마다 한 번씩 호출한다
 networking-vpc-networkacl-removenetworkaclinboundrule	vpc	not-implemented		
@@ -303,7 +303,7 @@ networking-vpc-routetable-addroutetablesubnet	vpc	not-implemented
 networking-vpc-routetable-createroutetable	vpc	not-implemented		
 networking-vpc-routetable-deleteroutetable	vpc	not-implemented		
 networking-vpc-routetable-getroutelist	vpc	implemented	vpc routes	라우트 테이블마다 한 번씩 호출한다
-networking-vpc-routetable-getroutetabledetail	vpc	not-implemented		
+networking-vpc-routetable-getroutetabledetail	vpc	implemented	vpc route-get	없는 번호도 200 + 빈 목록이다(실측). 라우트·연관 subnet 은 상세에 없어 목록 API 로 붙인다
 networking-vpc-routetable-getroutetablelist	vpc	implemented	vpc routes	
 networking-vpc-routetable-getroutetablesubnetlist	vpc	implemented	vpc routes	라우트 테이블마다 한 번씩 호출한다
 networking-vpc-routetable-removeroute	vpc	not-implemented		
@@ -311,16 +311,16 @@ networking-vpc-routetable-removeroutetablesubnet	vpc	not-implemented
 networking-vpc-routetable-setroutetabledescription	vpc	not-implemented		
 networking-vpc-subnetmanagement-createsubnet	vpc	not-implemented		
 networking-vpc-subnetmanagement-deletesubnet	vpc	not-implemented		
-networking-vpc-subnetmanagement-getsubnetdetail	vpc	not-implemented		
+networking-vpc-subnetmanagement-getsubnetdetail	vpc	implemented	vpc subnet-get	없는 번호도 200 + 빈 목록이다(실측)
 networking-vpc-subnetmanagement-getsubnetlist	vpc	implemented	vpc list	VPC 마다 한 번씩 호출해 subnetList 로 중첩한다
 networking-vpc-vpcmanagement-createvpc	vpc	not-implemented		
 networking-vpc-vpcmanagement-deletevpc	vpc	not-implemented		
-networking-vpc-vpcmanagement-getvpcdetail	vpc	not-implemented		
+networking-vpc-vpcmanagement-getvpcdetail	vpc	implemented	vpc get	없는 번호도 200 + 빈 목록이다(실측). 응답에 문서에 없는 vpcType 이 온다
 networking-vpc-vpcmanagement-getvpclist	vpc	implemented	vpc list	
 networking-vpc-vpcpeering-acceptorrejectvpcpeering	vpc	not-implemented		
 networking-vpc-vpcpeering-createvpcpeeringinstance	vpc	not-implemented		
 networking-vpc-vpcpeering-deletevpcpeeringinstance	vpc	not-implemented		
-networking-vpc-vpcpeering-getvpcpeeringinstancedetail	vpc	not-implemented		
+networking-vpc-vpcpeering-getvpcpeeringinstancedetail	vpc	implemented	vpc peering-get	없는 번호의 200 + 빈 목록만 실측 — 계정에 피어링이 없어 필드는 문서 예시 기준. 데이터타입 표의 sourceVcNo 는 예시의 sourceVpcNo 오타로 본다
 networking-vpc-vpcpeering-getvpcpeeringinstancelist	vpc	implemented	vpc peering	
 networking-vpc-vpcpeering-setvpcpeeringdescription	vpc	not-implemented		
 nks-addsubnet	nks	not-implemented		

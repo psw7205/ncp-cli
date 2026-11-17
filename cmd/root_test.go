@@ -39,12 +39,12 @@ func TestUsageTree(t *testing.T) {
 	if services != 11 {
 		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 102 {
-		t.Errorf("커맨드 %d개, 기대 102개", commands)
+	if commands != 110 {
+		t.Errorf("커맨드 %d개, 기대 110개", commands)
 	}
 
 	for _, want := range []string{
-		"  vpc        VPC · Subnet · 라우트 테이블 · NACL · NAT Gateway · Peering 조회",
+		"  vpc        VPC · Subnet · 라우트 테이블 · NACL · Deny-Allow Group · NAT Gateway · Peering 조회",
 		"    vpc list [regionCode]                VPC 목록과 각 VPC 의 subnet 을 함께 출력 (자격증명·서명·도달성 확인용)",
 		"옵션:     --json  결과를 JSON 으로 출력 (안내·경고는 stderr 로 분리된다)",
 		"환경변수: NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY / NCP_REGION(기본 KR)",
@@ -97,8 +97,8 @@ func TestUnknownServicePrintsUsage(t *testing.T) {
 func TestUnknownCommandListsAvailable(t *testing.T) {
 	isolate(t)
 	for _, tc := range []struct{ args, want string }{
-		{"vpc", "usage: ncp vpc <list | routes | nacl | nat | peering>"},
-		{"vpc toString", "usage: ncp vpc <list | routes | nacl | nat | peering>"},
+		{"vpc", "usage: ncp vpc <list | get | subnet-get | routes | route-get | nacl | nacl-get | nacl-groups | nacl-group-get | nat | nat-get | peering | peering-get>"},
+		{"vpc toString", "usage: ncp vpc <list | get | subnet-get | routes | route-get | nacl | nacl-get | nacl-groups | nacl-group-get | nat | nat-get | peering | peering-get>"},
 		{"nks", "usage: ncp nks <list | get | nodepools | nodes | addons | addon | access-entries | access-entry | ipacl | oidc | kubeconfig | versions | images | specs | scale>"},
 	} {
 		r := execute(t, nil, strings.Fields(tc.args)...)
@@ -111,7 +111,7 @@ func TestJSONFlagPosition(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{{"--json", "vpc"}, {"vpc", "--json"}} {
 		r := execute(t, nil, args...)
-		r.wantErr(t, "usage: ncp vpc <list | routes | nacl | nat | peering>")
+		r.wantErr(t, "usage: ncp vpc <list | get | subnet-get | routes | route-get | nacl | nacl-get | nacl-groups | nacl-group-get | nat | nat-get | peering | peering-get>")
 	}
 }
 
@@ -209,6 +209,9 @@ func TestMissingRefMessages(t *testing.T) {
 		{[]string{"acg", "get"}, "ACG 이름 또는 번호가 필요하다"},
 		{[]string{"server", "get"}, "server 이름 또는 serverInstanceNo 가 필요하다"},
 		{[]string{"server", "nic"}, "NIC 이름 또는 networkInterfaceNo 가 필요하다"},
+		{[]string{"vpc", "get"}, "VPC 이름 또는 vpcNo 가 필요하다"},
+		{[]string{"vpc", "route-get"}, "라우트 테이블 이름 또는 routeTableNo 가 필요하다"},
+		{[]string{"vpc", "nacl-group-get"}, "Deny-Allow Group 이름 또는 networkAclDenyAllowGroupNo 가 필요하다"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}

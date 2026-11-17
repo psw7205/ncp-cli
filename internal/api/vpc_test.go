@@ -219,3 +219,155 @@ func TestVPCResponseError(t *testing.T) {
 	_, err := h.vpc().NetworkACLs(t.Context(), "KR", "1")
 	wantErr(t, err, "API error — 1000034 You do not have permission to VPC")
 }
+
+const vq = "?regionCode=KR&responseFormatType=json"
+
+// 상세 API 는 목록과 같은 {key} 배열을 준다. 번호 경로가 스펙의 URI·파라미터를 만드는지 고정한다.
+func TestVPCResolveByNumber(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		resolve func(*VPC) (map[string]any, error)
+		action  string
+		key     string
+		param   string
+	}{
+		{"subnet", func(v *VPC) (map[string]any, error) { return v.ResolveSubnet(t.Context(), "KR", "5678") },
+			"getSubnetDetail", "subnetList", "&subnetNo=5678"},
+		{"nat", func(v *VPC) (map[string]any, error) { return v.ResolveNatGateway(t.Context(), "KR", "5678") },
+			"getNatGatewayInstanceDetail", "natGatewayInstanceList", "&natGatewayInstanceNo=5678"},
+		{"peering", func(v *VPC) (map[string]any, error) { return v.ResolvePeering(t.Context(), "KR", "5678") },
+			"getVpcPeeringInstanceDetail", "vpcPeeringInstanceList", "&vpcPeeringInstanceNo=5678"},
+		{"group", func(v *VPC) (map[string]any, error) { return v.ResolveDenyAllowGroup(t.Context(), "KR", "5678") },
+			"getNetworkAclDenyAllowGroupDetail", "networkAclDenyAllowGroupList", "&networkAclDenyAllowGroupNo=5678"},
+	} {
+		h := newHarness(t, listStub(tc.action, tc.key, map[string]any{"vpcNo": "1234"}))
+		got, err := tc.resolve(h.vpc())
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		h.wantTails("GET /vpc/v2/" + tc.action + vq + tc.param)
+		if Str(got, "vpcNo") != "1234" {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}
+
+// 없는 번호는 에러가 아니라 200 + 빈 목록으로 온다(실측, 7개 상세 전부).
+func TestVPCResolveMissingNumber(t *testing.T) {
+	h := newHarness(t, listStub("getVpcDetail", "vpcList"))
+
+	_, err := h.vpc().ResolveVPC(t.Context(), "KR", "1")
+	h.wantTails("GET /vpc/v2/getVpcDetail" + vq + "&vpcNo=1")
+	wantErr(t, err, "VPC '1' 없음 — 'ncp vpc list' 로 확인")
+}
+
+func TestVPCResolveVPCAttachesSubnets(t *testing.T) {
+	h := newHarness(t, listStub("getVpcDetail", "vpcList", testVPC), subnetListStub())
+
+	got, err := h.vpc().ResolveVPC(t.Context(), "KR", "1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpc/v2/getVpcDetail"+vq+"&vpcNo=1234",
+		"GET /vpc/v2/getSubnetList"+vq+"&vpcNo=1234",
+	)
+	// vpc list 원소와 같은 모양 — 비어도 null 이 아니라 빈 배열이다.
+	if subs, ok := got["subnetList"].([]map[string]any); !ok || subs == nil {
+		t.Fatalf("subnetList = %#v", got["subnetList"])
+	}
+}
+
+// 목록 원소와 상세가 같은 타입이라 이름 경로는 상세 API 를 부르지 않는다.
+func TestVPCResolveRouteTableByNameSkipsDetail(t *testing.T) {
+	h := newHarness(t,
+		listStub("getRouteTableList", "routeTableList",
+			map[string]any{"routeTableNo": "77", "routeTableName": "priv", "vpcNo": "1234"},
+			map[string]any{"routeTableNo": "78", "routeTableName": "pub", "vpcNo": "1234"}),
+		listStub("getRouteList", "routeList", map[string]any{"destinationCidrBlock": "0.0.0.0/0"}),
+		listStub("getRouteTableSubnetList", "subnetList", testSubnet),
+	)
+
+	got, err := h.vpc().ResolveRouteTable(t.Context(), "KR", "priv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpc/v2/getRouteTableList"+vq,
+		"GET /vpc/v2/getRouteList"+vq+"&vpcNo=1234&routeTableNo=77",
+		"GET /vpc/v2/getRouteTableSubnetList"+vq+"&routeTableNo=77",
+	)
+	if len(AsObjs(got["routeList"])) != 1 || len(AsObjs(got["subnetList"])) != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// NACL 상세에도 규칙·subnet 이 없다 — 그 NACL 의 VPC subnet 중 networkAclNo 가 같은 것만 붙인다.
+func TestVPCResolveNetworkACLByNumber(t *testing.T) {
+	h := newHarness(t,
+		listStub("getNetworkAclDetail", "networkAclList", map[string]any{"networkAclNo": "42", "vpcNo": "1234"}),
+		listStub("getSubnetList", "subnetList",
+			map[string]any{"subnetNo": "9", "networkAclNo": "other"},
+			map[string]any{"subnetNo": "5678", "networkAclNo": "42"}),
+		listStub("getNetworkAclRuleList", "networkAclRuleList", map[string]any{"priority": 1}),
+	)
+
+	got, err := h.vpc().ResolveNetworkACL(t.Context(), "KR", "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpc/v2/getNetworkAclDetail"+vq+"&networkAclNo=42",
+		"GET /vpc/v2/getSubnetList"+vq+"&vpcNo=1234",
+		"GET /vpc/v2/getNetworkAclRuleList"+vq+"&networkAclNo=42",
+	)
+	subs := AsObjs(got["subnetList"])
+	if len(subs) != 1 || Str(subs[0], "subnetNo") != "5678" || len(AsObjs(got["networkAclRuleList"])) != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// 문서 응답 예시에서 ipList 는 상세에만 있다 — 이름으로 고른 뒤에도 상세를 부른다.
+func TestVPCResolveDenyAllowGroupByName(t *testing.T) {
+	h := newHarness(t,
+		listStub("getNetworkAclDenyAllowGroupList", "networkAclDenyAllowGroupList",
+			map[string]any{"networkAclDenyAllowGroupNo": "40", "networkAclDenyAllowGroupName": "blocked"}),
+		listStub("getNetworkAclDenyAllowGroupDetail", "networkAclDenyAllowGroupList",
+			map[string]any{"networkAclDenyAllowGroupNo": "40", "ipList": []string{"10.0.0.1"}}),
+	)
+
+	got, err := h.vpc().ResolveDenyAllowGroup(t.Context(), "KR", "blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpc/v2/getNetworkAclDenyAllowGroupList"+vq,
+		"GET /vpc/v2/getNetworkAclDenyAllowGroupDetail"+vq+"&networkAclDenyAllowGroupNo=40",
+	)
+	if ips := StrList(got, "ipList"); len(ips) != 1 {
+		t.Fatalf("ipList %v", got["ipList"])
+	}
+}
+
+func TestVPCDenyAllowGroupsVpcFilter(t *testing.T) {
+	h := newHarness(t, listStub("getNetworkAclDenyAllowGroupList", "networkAclDenyAllowGroupList"))
+
+	got, err := h.vpc().DenyAllowGroups(t.Context(), "KR", "1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpc/v2/getNetworkAclDenyAllowGroupList" + vq + "&vpcNo=1234")
+	if got == nil {
+		t.Fatal("빈 결과가 nil 이다 — --json 이 null 을 낸다")
+	}
+}
+
+// subnet 이름은 VPC 가 다르면 겹친다 — 첫 번째를 고르지 않고 vpcNo 와 함께 번호를 보여 준다.
+func TestVPCResolveDuplicateNameShowsVpcNo(t *testing.T) {
+	h := newHarness(t, listStub("getSubnetList", "subnetList",
+		map[string]any{"subnetNo": "11", "subnetName": "app", "vpcNo": "1"},
+		map[string]any{"subnetNo": "22", "subnetName": "app", "vpcNo": "2"}))
+
+	_, err := h.vpc().ResolveSubnet(t.Context(), "KR", "app")
+	wantErr(t, err, "subnet 'app' 가 2개 — subnetNo 로 지정할 것:\n  11 vpcNo=1\n  22 vpcNo=2")
+}

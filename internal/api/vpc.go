@@ -6,6 +6,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -110,19 +112,26 @@ func (s *VPC) RouteTables(ctx context.Context, regionCode, vpcNo string) ([]map[
 		return nil, err
 	}
 	for _, t := range tables {
-		no := "&routeTableNo=" + encodeURIComponent(Str(t, "routeTableNo"))
-		// getRouteList 는 vpcNo 가 필수다 — 필터를 받지 않았어도 테이블의 vpcNo 를 넘긴다.
-		routes, err := s.list(ctx, "getRouteList", "routeList", vpcQuery(regionCode, Str(t, "vpcNo"))+no)
-		if err != nil {
+		if err := s.attachRoutes(ctx, regionCode, t); err != nil {
 			return nil, err
 		}
-		subnets, err := s.list(ctx, "getRouteTableSubnetList", "subnetList", vpcQuery(regionCode, "")+no)
-		if err != nil {
-			return nil, err
-		}
-		t["routeList"], t["subnetList"] = routes, subnets
 	}
 	return tables, nil
+}
+
+func (s *VPC) attachRoutes(ctx context.Context, regionCode string, t map[string]any) error {
+	no := "&routeTableNo=" + encodeURIComponent(Str(t, "routeTableNo"))
+	// getRouteList 는 vpcNo 가 필수다 — 필터를 받지 않았어도 테이블의 vpcNo 를 넘긴다.
+	routes, err := s.list(ctx, "getRouteList", "routeList", vpcQuery(regionCode, Str(t, "vpcNo"))+no)
+	if err != nil {
+		return err
+	}
+	subnets, err := s.list(ctx, "getRouteTableSubnetList", "subnetList", vpcQuery(regionCode, "")+no)
+	if err != nil {
+		return err
+	}
+	t["routeList"], t["subnetList"] = routes, subnets
+	return nil
 }
 
 // NetworkACLs 는 NACL 마다 규칙(networkAclRuleList)과 그 NACL 을 쓰는 subnet(subnetList)을 붙인다.
@@ -137,20 +146,28 @@ func (s *VPC) NetworkACLs(ctx context.Context, regionCode, vpcNo string) ([]map[
 		return nil, err
 	}
 	for _, a := range acls {
-		rules, err := s.list(ctx, "getNetworkAclRuleList", "networkAclRuleList",
-			vpcQuery(regionCode, "")+"&networkAclNo="+encodeURIComponent(Str(a, "networkAclNo")))
-		if err != nil {
+		if err := s.attachRules(ctx, regionCode, a, subnets); err != nil {
 			return nil, err
 		}
-		used := []map[string]any{}
-		for _, sn := range subnets {
-			if Str(sn, "networkAclNo") == Str(a, "networkAclNo") {
-				used = append(used, sn)
-			}
-		}
-		a["networkAclRuleList"], a["subnetList"] = rules, used
 	}
 	return acls, nil
+}
+
+// attachRules 의 subnets 는 NACL 의 VPC 를 덮는 subnet 목록이고, 그중 networkAclNo 가 같은 것만 붙인다.
+func (s *VPC) attachRules(ctx context.Context, regionCode string, a map[string]any, subnets []map[string]any) error {
+	rules, err := s.list(ctx, "getNetworkAclRuleList", "networkAclRuleList",
+		vpcQuery(regionCode, "")+"&networkAclNo="+encodeURIComponent(Str(a, "networkAclNo")))
+	if err != nil {
+		return err
+	}
+	used := []map[string]any{}
+	for _, sn := range subnets {
+		if Str(sn, "networkAclNo") == Str(a, "networkAclNo") {
+			used = append(used, sn)
+		}
+	}
+	a["networkAclRuleList"], a["subnetList"] = rules, used
+	return nil
 }
 
 // NatGateways 는 vpcNo 를 클라이언트에서 거른다. getNatGatewayInstanceList 에는 vpcNo 필터가 없고,
@@ -171,4 +188,137 @@ func (s *VPC) NatGateways(ctx context.Context, regionCode, vpcNo string) ([]map[
 
 func (s *VPC) Peerings(ctx context.Context, regionCode string) ([]map[string]any, error) {
 	return s.list(ctx, "getVpcPeeringInstanceList", "vpcPeeringInstanceList", vpcQuery(regionCode, ""))
+}
+
+func (s *VPC) DenyAllowGroups(ctx context.Context, regionCode, vpcNo string) ([]map[string]any, error) {
+	return s.list(ctx, "getNetworkAclDenyAllowGroupList", "networkAclDenyAllowGroupList", vpcQuery(regionCode, vpcNo))
+}
+
+// vpcResource 는 목록·상세 API 쌍이다. 상세 응답도 목록과 같은 {key} 배열로 온다.
+type vpcResource struct {
+	list, detail, key, noParam string
+	need                       string // 빈 ref 의 에러 문장
+	ref                        RefSpec
+}
+
+func vpcRef(kind, hint, nameKey, idKey string) RefSpec {
+	return RefSpec{
+		Kind: kind, Hint: hint, NameKey: nameKey, IDKey: idKey, IDLabel: idKey,
+		// subnet·라우트 테이블·NACL 이름은 VPC 가 다르면 겹칠 수 있다.
+		Detail: func(m map[string]any) string { return "vpcNo=" + Str(m, "vpcNo") },
+	}
+}
+
+var (
+	vpcRes = vpcResource{list: "getVpcList", detail: "getVpcDetail", key: "vpcList", noParam: "vpcNo",
+		need: "VPC 이름 또는 vpcNo 가 필요하다",
+		ref:  vpcRef("VPC", "'ncp vpc list' 로 확인", "vpcName", "vpcNo")}
+	subnetRes = vpcResource{list: "getSubnetList", detail: "getSubnetDetail", key: "subnetList", noParam: "subnetNo",
+		need: "subnet 이름 또는 subnetNo 가 필요하다",
+		ref:  vpcRef("subnet", "'ncp vpc list' 로 확인", "subnetName", "subnetNo")}
+	routeTableRes = vpcResource{list: "getRouteTableList", detail: "getRouteTableDetail", key: "routeTableList", noParam: "routeTableNo",
+		need: "라우트 테이블 이름 또는 routeTableNo 가 필요하다",
+		ref:  vpcRef("route table", "'ncp vpc routes' 로 확인", "routeTableName", "routeTableNo")}
+	networkACLRes = vpcResource{list: "getNetworkAclList", detail: "getNetworkAclDetail", key: "networkAclList", noParam: "networkAclNo",
+		need: "NACL 이름 또는 networkAclNo 가 필요하다",
+		ref:  vpcRef("NACL", "'ncp vpc nacl' 로 확인", "networkAclName", "networkAclNo")}
+	natRes = vpcResource{list: "getNatGatewayInstanceList", detail: "getNatGatewayInstanceDetail", key: "natGatewayInstanceList", noParam: "natGatewayInstanceNo",
+		need: "NAT Gateway 이름 또는 natGatewayInstanceNo 가 필요하다",
+		ref:  vpcRef("NAT Gateway", "'ncp vpc nat' 로 확인", "natGatewayName", "natGatewayInstanceNo")}
+	peeringRes = vpcResource{list: "getVpcPeeringInstanceList", detail: "getVpcPeeringInstanceDetail", key: "vpcPeeringInstanceList", noParam: "vpcPeeringInstanceNo",
+		need: "VPC Peering 이름 또는 vpcPeeringInstanceNo 가 필요하다",
+		ref:  vpcRef("VPC Peering", "'ncp vpc peering' 로 확인", "vpcPeeringName", "vpcPeeringInstanceNo")}
+	denyAllowGroupRes = vpcResource{list: "getNetworkAclDenyAllowGroupList", detail: "getNetworkAclDenyAllowGroupDetail", key: "networkAclDenyAllowGroupList", noParam: "networkAclDenyAllowGroupNo",
+		need: "Deny-Allow Group 이름 또는 networkAclDenyAllowGroupNo 가 필요하다",
+		ref:  vpcRef("Deny-Allow Group", "'ncp vpc nacl-groups' 로 확인", "networkAclDenyAllowGroupName", "networkAclDenyAllowGroupNo")}
+)
+
+func (s *VPC) detailByNo(ctx context.Context, regionCode string, r vpcResource, no string) (map[string]any, error) {
+	list, err := s.list(ctx, r.detail, r.key, vpcQuery(regionCode, "")+"&"+r.noParam+"="+encodeURIComponent(no))
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, fmt.Errorf("%s '%s' 없음 — %s", r.ref.Kind, no, r.ref.Hint)
+	}
+	return list[0], nil
+}
+
+// resolve — 번호는 상세 API 로, 이름은 리전 목록에서 고른다. 목록 원소와 상세가 같은 타입이라
+// 이름 경로는 상세를 다시 부르지 않는다.
+func (s *VPC) resolve(ctx context.Context, regionCode string, r vpcResource, ref string) (map[string]any, error) {
+	if ref == "" {
+		return nil, errors.New(r.need)
+	}
+	if digitsPattern.MatchString(ref) {
+		return s.detailByNo(ctx, regionCode, r, ref)
+	}
+	items, err := s.list(ctx, r.list, r.key, vpcQuery(regionCode, ""))
+	if err != nil {
+		return nil, err
+	}
+	return PickOne(ref, items, r.ref)
+}
+
+// ResolveVPC 는 subnetList 를 붙여 vpc list 원소와 같은 모양을 준다.
+func (s *VPC) ResolveVPC(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	v, err := s.resolve(ctx, regionCode, vpcRes, ref)
+	if err != nil {
+		return nil, err
+	}
+	subnets, err := s.list(ctx, "getSubnetList", "subnetList", vpcQuery(regionCode, Str(v, "vpcNo")))
+	if err != nil {
+		return nil, err
+	}
+	v["subnetList"] = subnets
+	return v, nil
+}
+
+func (s *VPC) ResolveSubnet(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	return s.resolve(ctx, regionCode, subnetRes, ref)
+}
+
+// ResolveRouteTable 은 vpc routes 원소와 같이 routeList·subnetList 를 붙인다.
+func (s *VPC) ResolveRouteTable(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	t, err := s.resolve(ctx, regionCode, routeTableRes, ref)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachRoutes(ctx, regionCode, t); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// ResolveNetworkACL 은 vpc nacl 원소와 같이 networkAclRuleList·subnetList 를 붙인다.
+func (s *VPC) ResolveNetworkACL(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	a, err := s.resolve(ctx, regionCode, networkACLRes, ref)
+	if err != nil {
+		return nil, err
+	}
+	subnets, err := s.list(ctx, "getSubnetList", "subnetList", vpcQuery(regionCode, Str(a, "vpcNo")))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachRules(ctx, regionCode, a, subnets); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *VPC) ResolveNatGateway(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	return s.resolve(ctx, regionCode, natRes, ref)
+}
+
+func (s *VPC) ResolvePeering(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	return s.resolve(ctx, regionCode, peeringRes, ref)
+}
+
+// ResolveDenyAllowGroup — 문서 응답 예시에서 ipList 는 상세에만 있다. 이름으로 고른 뒤에도 상세를 부른다.
+func (s *VPC) ResolveDenyAllowGroup(ctx context.Context, regionCode, ref string) (map[string]any, error) {
+	g, err := s.resolve(ctx, regionCode, denyAllowGroupRes, ref)
+	if err != nil || digitsPattern.MatchString(ref) {
+		return g, err
+	}
+	return s.detailByNo(ctx, regionCode, denyAllowGroupRes, Str(g, "networkAclDenyAllowGroupNo"))
 }

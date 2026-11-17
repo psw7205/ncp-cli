@@ -84,6 +84,8 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ```sh
 ./ncp vpc list                                  # VPC + subnet
 ./ncp vpc routes                                # 라우트 테이블별 subnet·라우트
+./ncp vpc route-get main-private-table          # 라우트 테이블 하나 (이름 또는 routeTableNo)
+./ncp vpc nacl-get 12345                        # NACL 규칙·적용 subnet (subnet-get·nat-get 등도 같은 꼴)
 ./ncp acg get web-acg                           # ACG inbound/outbound 규칙
 ./ncp server list                               # 서버(NKS 워커 포함)·IP·반납 보호
 ./ncp server get app-w                          # 서버 상세와 NIC (이름 또는 serverInstanceNo)
