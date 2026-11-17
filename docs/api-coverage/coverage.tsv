@@ -201,42 +201,42 @@ management-subaccount-2factorauthentication	subaccount	not-implemented
 management-subaccount-addgrouptag	subaccount	not-implemented		
 management-subaccount-addpolicytag	subaccount	not-implemented		
 management-subaccount-addroletag	subaccount	not-implemented		
-management-subaccount-addsubaccounttogroup	subaccount	not-implemented		
+management-subaccount-addsubaccounttogroup	subaccount	out-of-scope		같은 연결을 서브 계정 기준(/sub-accounts/{id}/groups, groupIdList)으로 한다. 그룹 기준 attachsubaccounttogroup 의 group-member-add 가 덮는다
 management-subaccount-addtag	subaccount	not-implemented		
 management-subaccount-attachentitytorole	subaccount	not-implemented		
 management-subaccount-attachentitytorole01	subaccount	not-implemented		
-management-subaccount-attachpolicytogroup	subaccount	not-implemented		
+management-subaccount-attachpolicytogroup	subaccount	implemented	subaccount group-policy-add	
 management-subaccount-attachpolicytorole	subaccount	implemented	subaccount role-policy-add	
 management-subaccount-attachpolicytosubaccount	subaccount	implemented	subaccount policy-add	
-management-subaccount-attachsubaccounttogroup	subaccount	not-implemented		
+management-subaccount-attachsubaccounttogroup	subaccount	implemented	subaccount group-member-add	응답이 대상별 [{ success, id }] 배열이라 원소마다 success 를 본다
 management-subaccount-checkloginid	subaccount	not-implemented		
 management-subaccount-checkpassword	subaccount	not-implemented		
 management-subaccount-createaccesskey	subaccount	implemented	subaccount key-create	Secret Key 는 이 출력에서만 볼 수 있다
-management-subaccount-creategroup	subaccount	not-implemented		
+management-subaccount-creategroup	subaccount	partial	subaccount group-create	tags 는 보내지 않는다
 management-subaccount-createpolicy	subaccount	implemented	subaccount policy-create	본문은 요청 바디 JSON 파일 또는 stdin. 모르는 필드는 로컬에서 거부한다. Ncloud Storage 버킷 범위는 Resource Manager 의 버킷 NRN(Bucket/<uuid>) 하나로 버킷·객체 액션이 모두 적용되고, Bucket/<버킷 이름> 은 매칭되지 않아 거부된다 (실호출 확인)
 management-subaccount-createrole	subaccount	partial	subaccount role-create	sessionExpirationSec 은 Account 타입에만 3600 으로 보낸다. 적용 대상(entities)은 붙이지 않는다
 management-subaccount-createsubaccount	subaccount	partial	subaccount create	API 전용 계정만 만든다 — canConsoleAccess=false, needPasswordGenerate=true. 응답의 generatedPassword 는 출력하지 않는다
-management-subaccount-deletegroup	subaccount	not-implemented		
+management-subaccount-deletegroup	subaccount	implemented	subaccount group-rm	
 management-subaccount-deletekey	subaccount	implemented	subaccount key-rm	accessKey 를 바디로 실은 DELETE 다
 management-subaccount-deletepolicy	subaccount	implemented	subaccount policy-delete	성공 응답이 { success } 없는 빈 본문 200 이다 (실호출 확인)
 management-subaccount-deletepolicymulti	subaccount	not-implemented		
 management-subaccount-deleterole	subaccount	implemented	subaccount role-rm	
 management-subaccount-deletesubaccount	subaccount	implemented	subaccount rm	
-management-subaccount-deletesubaccountfromgroup	subaccount	not-implemented		
+management-subaccount-deletesubaccountfromgroup	subaccount	out-of-scope		같은 해제를 서브 계정 기준(/sub-accounts/{id}/groups, groupIdList)으로 한다. 그룹 기준 detachsubaccountfromgroup 의 group-member-rm 이 덮는다
 management-subaccount-detachentityfromrole	subaccount	not-implemented		
 management-subaccount-detachentityfromrole01	subaccount	not-implemented		
-management-subaccount-detachpolicyfromgroup	subaccount	not-implemented		
+management-subaccount-detachpolicyfromgroup	subaccount	implemented	subaccount group-policy-rm	
 management-subaccount-detachpolicyfromrole	subaccount	implemented	subaccount role-policy-rm	
 management-subaccount-detachpolicyfromsubaccount	subaccount	implemented	subaccount policy-rm	
-management-subaccount-detachsubaccountfromgroup	subaccount	not-implemented		
+management-subaccount-detachsubaccountfromgroup	subaccount	implemented	subaccount group-member-rm	
 management-subaccount-getaccesskey	subaccount	implemented	subaccount keys	
-management-subaccount-getaccessrule	subaccount	not-implemented		
-management-subaccount-getapiaccessrule	subaccount	not-implemented		
-management-subaccount-getgroup	subaccount	not-implemented		
+management-subaccount-getaccessrule	subaccount	implemented	subaccount console-access	제한이 꺼져 있으면 consolePermitIps 키 자체가 없다 (실호출 확인). 같은 필드가 getsubaccount 응답에도 온다
+management-subaccount-getapiaccessrule	subaccount	implemented	subaccount api-access	
+management-subaccount-getgroup	subaccount	implemented	subaccount group-get	그룹 이름→groupId 해석은 getgroups 전체 목록에서 정확 일치로 한다(검색 파라미터 없음). 이름이 겹치면 groupId 를 요구한다
 management-subaccount-getgroups	subaccount	implemented	subaccount groups	
 management-subaccount-getgrouptag	subaccount	not-implemented		
 management-subaccount-getidledisable	subaccount	not-implemented		
-management-subaccount-getlastaccesssummary	subaccount	not-implemented		
+management-subaccount-getlastaccesssummary	subaccount	implemented	subaccount last-access	경로 prefix 가 /sub-accounts 가 아니라 /users 다. 응답 예시의 idNo·lastUsedTime 은 실물에 없고 subAccountId 가 온다. unusedDays 는 표의 String 이 아니라 정수. 값이 없는 lastLogin·lastGitLogin·lastAccessKeyUsed 는 키째 빠진다 (실호출 확인)
 management-subaccount-getloginalias	subaccount	not-implemented		
 management-subaccount-getpasswordexpirationdays	subaccount	not-implemented		
 management-subaccount-getpolicies	subaccount	implemented	subaccount policies	정책 이름→policyId 해석도 이 API 를 쓴다. 관리형 정책이 수백 개라 이름 검색을 권한다

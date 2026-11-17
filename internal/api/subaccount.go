@@ -2,8 +2,9 @@
 //
 // 응답 봉투는 이 repo 에서 네 번째 형태다. 성공 응답이 래퍼 없이 페이로드 그대로 오고
 // (목록은 `{ page, totalPages, items, isLast }`, Access Key 조회는 배열), 실패는
-// `{ errorCode, message }` 다. 변이 계열만 `{ success, id?, message? }` 를 주는데 개요
-// §응답 상태 코드가 HTTP 200 에 실패를 실을 수 있다고 명시하므로 success 를 따로 검사한다.
+// `{ errorCode, message }` 다. 변이 계열만 `{ success, id?, message? }` 를(정책·그룹 연결은
+// 대상별 배열로) 주는데 개요 §응답 상태 코드가 HTTP 200 에 실패를 실을 수 있다고 명시하므로
+// success 를 따로 검사한다.
 //
 // 공식 스펙: https://api.ncloud-docs.com/docs/management-subaccount
 // External Access API 는 host 가 다르다(`externalaccess.apigw.ntruss.com`) — 여기 범위 밖.
@@ -39,8 +40,13 @@ func (s *SubAccount) call(ctx context.Context, method, path string, body any) (a
 	if err != nil {
 		return nil, err
 	}
-	// 상태코드만 보면 삭제 실패가 성공 메시지가 된다.
+	// 상태코드만 보면 삭제 실패가 성공 메시지가 된다. 정책·그룹 연결 계열은 대상마다
+	// `[{ success, id, name }]` 배열로 답하므로 원소도 본다.
+	items := AsObjs(v)
 	if m, isObj := v.(map[string]any); isObj {
+		items = []map[string]any{m}
+	}
+	for _, m := range items {
 		if ok, isBool := m["success"].(bool); isBool && !ok {
 			msg := Str(m, "message")
 			if msg == "" {
@@ -206,6 +212,42 @@ func (s *SubAccount) ResolvePolicyID(ctx context.Context, ref string) (string, e
 	return Str(m, "policyId"), nil
 }
 
+// ResolveGroupID — 그룹 목록에는 검색 파라미터가 없어 전체를 받아 정확 일치로 고른다.
+// 그룹 이름의 중복 생성 가능 여부는 문서에 없으므로 중복이면 groupId 를 요구한다.
+func (s *SubAccount) ResolveGroupID(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		return "", errors.New("group 이름 또는 groupId 가 필요하다")
+	}
+	if LooksLikeUUID(ref) {
+		return ref, nil
+	}
+	items, err := s.Groups(ctx)
+	if err != nil {
+		return "", err
+	}
+	m, err := PickOne(ref, items, RefSpec{
+		Kind: "group", Hint: "'ncp subaccount groups' 로 확인",
+		NameKey: "groupName", IDKey: "groupId", IDLabel: "groupId",
+		Detail: func(map[string]any) string { return "" },
+	})
+	if err != nil {
+		return "", err
+	}
+	return Str(m, "groupId"), nil
+}
+
+func (s *SubAccount) ResolveAccountIDs(ctx context.Context, refs []string) ([]string, error) {
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		id, err := s.ResolveAccountID(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
 func (s *SubAccount) ResolvePolicyIDs(ctx context.Context, refs []string) ([]string, error) {
 	out := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -245,6 +287,19 @@ func (s *SubAccount) DeleteAccount(ctx context.Context, id string) error {
 	return err
 }
 
+func (s *SubAccount) ConsoleAccessRule(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", accountPath(id, "/access-rules/console"), nil)
+}
+
+func (s *SubAccount) APIAccessRule(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", accountPath(id, "/access-rules/api"), nil)
+}
+
+// LastAccessSummary 의 경로 prefix 는 /sub-accounts 가 아니라 /users 다.
+func (s *SubAccount) LastAccessSummary(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", "/api/v1/users/"+encodeURIComponent(id)+"/last-access-summary", nil)
+}
+
 func (s *SubAccount) Keys(ctx context.Context, id string) ([]map[string]any, error) {
 	v, err := s.call(ctx, "GET", accountPath(id, "/access-keys"), nil)
 	if err != nil {
@@ -276,6 +331,10 @@ func (s *SubAccount) SetAccountPolicies(ctx context.Context, id string, policyID
 
 func (s *SubAccount) SetRolePolicies(ctx context.Context, id string, policyIDs []string, attach bool) error {
 	return s.setPolicies(ctx, rolePath(id, "/policies"), policyIDs, attach)
+}
+
+func (s *SubAccount) SetGroupPolicies(ctx context.Context, id string, policyIDs []string, attach bool) error {
+	return s.setPolicies(ctx, groupPath(id, "/policies"), policyIDs, attach)
 }
 
 func (s *SubAccount) setPolicies(ctx context.Context, path string, policyIDs []string, attach bool) error {
@@ -323,6 +382,35 @@ func (s *SubAccount) SetRoleState(ctx context.Context, id string, active bool) e
 
 func (s *SubAccount) Groups(ctx context.Context) ([]map[string]any, error) {
 	return s.listAll(ctx, "/api/v1/groups", "")
+}
+
+func groupPath(id, suffix string) string {
+	return "/api/v1/groups/" + encodeURIComponent(id) + suffix
+}
+
+func (s *SubAccount) Group(ctx context.Context, id string) (map[string]any, error) {
+	return s.callObj(ctx, "GET", groupPath(id, ""), nil)
+}
+
+// CreateGroup 은 tags 를 보내지 않는다 — 태그는 범위 밖이다.
+func (s *SubAccount) CreateGroup(ctx context.Context, name string) (map[string]any, error) {
+	return s.callObj(ctx, "POST", "/api/v1/groups", groupCreateBody{GroupName: name})
+}
+
+func (s *SubAccount) DeleteGroup(ctx context.Context, id string) error {
+	_, err := s.call(ctx, "DELETE", groupPath(id, ""), nil)
+	return err
+}
+
+// SetGroupMembers 는 그룹 기준 API 다 (attach/detachsubaccounttogroup). 서브 계정 기준인
+// add/deletesubaccountfromgroup 은 같은 연결을 반대 방향에서 groupIdList 로 받는다.
+func (s *SubAccount) SetGroupMembers(ctx context.Context, id string, accountIDs []string, attach bool) error {
+	method := "DELETE"
+	if attach {
+		method = "POST"
+	}
+	_, err := s.call(ctx, method, groupPath(id, "/sub-accounts"), subAccountListBody{SubAccountIDList: accountIDs})
+	return err
 }
 
 func (s *SubAccount) Policies(ctx context.Context, searchWord string) ([]map[string]any, error) {
@@ -472,6 +560,14 @@ type accessKeyBody struct {
 
 type policyListBody struct {
 	PolicyIDList []string `json:"policyIdList"`
+}
+
+type subAccountListBody struct {
+	SubAccountIDList []string `json:"subAccountIdList"`
+}
+
+type groupCreateBody struct {
+	GroupName string `json:"groupName"`
 }
 
 type roleCreateBody struct {

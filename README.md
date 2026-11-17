@@ -103,6 +103,9 @@ printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-
 ./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
 ./ncp subaccount policy-validate policy.json    # 생성 전 확인 — 유효하지 않으면 exit 1
 ./ncp subaccount policy-create policy.json      # 본문은 createpolicy 요청 바디 JSON ('-' 는 stdin)
+./ncp subaccount group-get devs                 # 그룹의 소속 서브 계정·정책 (이름 또는 groupId)
+./ncp subaccount group-member-add devs bot-a    # 그룹 기준으로 서브 계정 여러 개를 한 요청에
+./ncp subaccount last-access deploy-bot         # 마지막 로그인·Access Key 사용 시각과 미사용 일수
 ./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
 ./ncp nks images KVM                            # value 를 '|' 뒤까지 그대로 nks specs 에 넘긴다
 ./ncp nks scale prod pool-1 2..5                # 노드풀 오토스케일 범위 (숫자 하나면 오토스케일을 끄고 고정)

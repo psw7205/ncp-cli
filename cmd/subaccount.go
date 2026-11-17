@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -37,6 +38,13 @@ func newSubaccount(app *App) *cobra.Command {
 				}
 				return app.emit(c, d, func(w io.Writer) { renderAccount(w, d) })
 			}),
+
+		accountRead(app, spec{line: "subaccount console-access <loginId|id>", describe: "콘솔 접근 규칙 — 허용 IP 대역", min: 0, max: 1},
+			(*api.SubAccount).ConsoleAccessRule, renderConsoleAccess),
+		accountRead(app, spec{line: "subaccount api-access <loginId|id>", describe: "API 접근 규칙 — 허용 IP·VPC·서버", min: 0, max: 1},
+			(*api.SubAccount).APIAccessRule, renderAPIAccess),
+		accountRead(app, spec{line: "subaccount last-access <loginId|id>", describe: "최종 접속 — 로그인·Git 로그인·Access Key 마지막 사용", min: 0, max: 1},
+			(*api.SubAccount).LastAccessSummary, renderLastAccess),
 
 		leaf(spec{line: "subaccount create <loginId> <name> [memo]", describe: "API 전용 서브 계정 생성 — 콘솔 접근 없음, 정책은 policy-add 로 부여", min: 2, max: -1},
 			func(c *cobra.Command, args []string) error {
@@ -130,7 +138,10 @@ func newSubaccount(app *App) *cobra.Command {
 				}
 				return app.emit(c, groups, func(w io.Writer) { renderGroups(w, groups) })
 			}),
+	)
+	subs = append(subs, groupCommands(app)...)
 
+	subs = append(subs,
 		leaf(spec{line: "subaccount policies [searchWord]", describe: "정책 목록 — 관리형 정책이 수백 개라 이름 검색 권장", min: 0, max: 1},
 			func(c *cobra.Command, args []string) error {
 				word := arg(args, 0)
@@ -143,7 +154,23 @@ func newSubaccount(app *App) *cobra.Command {
 	)
 	subs = append(subs, policyCommands(app)...)
 
-	return service("subaccount", "Sub Account — 서브 계정·역할·그룹·정책 조회, Access Key·정책·역할 관리", subs...)
+	return service("subaccount", "Sub Account — 서브 계정·역할·그룹·정책 조회, Access Key·정책·역할·그룹 관리", subs...)
+}
+
+func accountRead(app *App, s spec, get func(*api.SubAccount, context.Context, string) (map[string]any, error),
+	render func(io.Writer, map[string]any)) *cobra.Command {
+	return leaf(s, func(c *cobra.Command, args []string) error {
+		sa := api.NewSubAccount(app.client)
+		id, err := sa.ResolveAccountID(c.Context(), arg(args, 0))
+		if err != nil {
+			return err
+		}
+		d, err := get(sa, c.Context(), id)
+		if err != nil {
+			return err
+		}
+		return app.emit(c, d, func(w io.Writer) { render(w, d) })
+	})
 }
 
 func keyState(app *App, s spec, active bool) *cobra.Command {
@@ -286,6 +313,43 @@ func renderAccount(w io.Writer, d map[string]any) {
 	}
 	for _, p := range api.Objs(d, "policies") {
 		r.putf("policy", "%s [%s] id=%s", api.Str(p, "policyName"), api.Str(p, "policyType"), api.Str(p, "policyId"))
+	}
+}
+
+func renderConsoleAccess(w io.Writer, d map[string]any) {
+	if !api.Bool(d, "useConsolePermitIp") {
+		fmt.Fprintln(w, "console ip  제한 없음")
+		return
+	}
+	fmt.Fprintf(w, "console ip  %s\n", orDash(strings.Join(api.StrList(d, "consolePermitIps"), ", ")))
+}
+
+func renderAPIAccess(w io.Writer, d map[string]any) {
+	if !api.Bool(d, "useApiAllowSource") {
+		fmt.Fprintln(w, "api source  제한 없음")
+		return
+	}
+	sources := api.Objs(d, "apiAllowSources")
+	if len(sources) == 0 {
+		fmt.Fprintln(w, "api source  -")
+	}
+	for _, s := range sources {
+		fmt.Fprintf(w, "api source  %s %s\n", api.Str(s, "type"), api.Str(s, "source"))
+	}
+}
+
+func renderLastAccess(w io.Writer, d map[string]any) {
+	r := rows{w: w, width: 12}
+
+	r.put("last login", dash(d, "lastLogin"))
+	r.put("last git", dash(d, "lastGitLogin"))
+	r.put("unused days", dash(d, "unusedDays"))
+	keys := api.Objs(d, "lastAccessKeyUsed")
+	if len(keys) == 0 {
+		r.put("access key", "-")
+	}
+	for _, k := range keys {
+		r.putf("access key", "%s used=%s", api.Str(k, "accessKey"), dash(k, "lastUsed"))
 	}
 }
 

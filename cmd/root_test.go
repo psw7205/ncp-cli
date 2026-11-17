@@ -39,8 +39,8 @@ func TestUsageTree(t *testing.T) {
 	if services != 11 {
 		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 120 {
-		t.Errorf("커맨드 %d개, 기대 120개", commands)
+	if commands != 130 {
+		t.Errorf("커맨드 %d개, 기대 130개", commands)
 	}
 
 	for _, want := range []string{
@@ -206,6 +206,8 @@ func TestMissingRefMessages(t *testing.T) {
 		{[]string{"pg", "rm"}, "instance name 또는 instanceNo 가 필요하다"},
 		{[]string{"subaccount", "get"}, "loginId 또는 subAccountId 가 필요하다"},
 		{[]string{"subaccount", "role-get"}, "role 이름 또는 roleNo 가 필요하다"},
+		{[]string{"subaccount", "group-get"}, "group 이름 또는 groupId 가 필요하다"},
+		{[]string{"subaccount", "last-access"}, "loginId 또는 subAccountId 가 필요하다"},
 		{[]string{"acg", "get"}, "ACG 이름 또는 번호가 필요하다"},
 		{[]string{"server", "get"}, "server 이름 또는 serverInstanceNo 가 필요하다"},
 		{[]string{"server", "nic"}, "NIC 이름 또는 networkInterfaceNo 가 필요하다"},

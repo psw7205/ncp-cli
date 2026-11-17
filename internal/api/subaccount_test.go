@@ -465,3 +465,129 @@ func TestParsePolicyBodyPassesScalarConditionValue(t *testing.T) {
 	}
 	h.wantBody(0, `{"policyName":"p","permissions":[{"effect":"Allow","targets":[],"condition":{"StringEquals":{"ncp:principalName":"abc"}}}]}`)
 }
+
+const testGroupID = "5c0e2a40-9abc-4abc-8def-0123456789ab"
+
+// 연결 계열은 대상마다 [{ success, id, name }] 배열로 답한다. 객체만 보면 원소의 실패가 성공이 된다.
+func TestSubAccountRejectsSuccessFalseInArray(t *testing.T) {
+	h := newHarness(t, ok([]any{
+		map[string]any{"success": true, "id": testPolicyID},
+		map[string]any{"success": false, "id": testAccountID, "message": "서브 계정당 최대 10개 그룹에 소속 가능합니다."},
+	}))
+
+	err := h.sub().SetGroupMembers(t.Context(), testGroupID, []string{testPolicyID, testAccountID}, true)
+	wantErr(t, err, "API error — 서브 계정당 최대 10개 그룹에 소속 가능합니다.")
+}
+
+// 그룹 목록에는 검색 파라미터가 없어 전체를 받아 정확 일치로 고른다.
+func TestSubAccountResolvesGroupByExactName(t *testing.T) {
+	h := newHarness(t, pageStub(true,
+		map[string]any{"groupId": testPolicyID, "groupName": "devs-ops"},
+		map[string]any{"groupId": testGroupID, "groupName": "devs"},
+	))
+
+	id, err := h.sub().ResolveGroupID(t.Context(), "devs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/groups?page=0&size=100")
+	if id != testGroupID {
+		t.Fatalf("id = %q", id)
+	}
+}
+
+// 그룹 이름의 중복 생성 가능 여부는 문서에 없다 — 겹치면 어느 그룹을 바꿨는지 모르는 채로 성공한다.
+func TestSubAccountAmbiguousGroupFails(t *testing.T) {
+	h := newHarness(t, pageStub(true,
+		map[string]any{"groupId": testPolicyID, "groupName": "devs"},
+		map[string]any{"groupId": testGroupID, "groupName": "devs"},
+	))
+
+	_, err := h.sub().ResolveGroupID(t.Context(), "devs")
+	wantErr(t, err, "group 'devs' 가 2개 — groupId 로 지정할 것:")
+	wantErr(t, err, "\n  "+testGroupID)
+
+	h = newHarness(t)
+	_, err = h.sub().ResolveGroupID(t.Context(), "")
+	wantErr(t, err, "group 이름 또는 groupId 가 필요하다")
+}
+
+// 그룹 생성은 tags 없이 이름만 보낸다.
+func TestSubAccountGroupCreateAndDelete(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"success": true, "id": testGroupID}))
+	d, err := h.sub().CreateGroup(t.Context(), "devs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/groups")
+	h.wantBody(0, `{"groupName":"devs"}`)
+	if Str(d, "id") != testGroupID {
+		t.Fatalf("got %v", d)
+	}
+
+	h = newHarness(t, ok(map[string]any{"success": true}))
+	if err := h.sub().DeleteGroup(t.Context(), testGroupID); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/groups/" + testGroupID)
+	h.wantBody(0, "")
+}
+
+// 그룹 기준 API 다 — 서브 계정 기준 API 는 경로가 /sub-accounts/{id}/groups 이고 바디가 groupIdList 다.
+func TestSubAccountGroupMembersPathAndBody(t *testing.T) {
+	h := newHarness(t, ok([]any{map[string]any{"success": true, "id": testAccountID}}))
+	if err := h.sub().SetGroupMembers(t.Context(), testGroupID, []string{testAccountID}, true); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/groups/" + testGroupID + "/sub-accounts")
+	h.wantBody(0, `{"subAccountIdList":["`+testAccountID+`"]}`)
+
+	h = newHarness(t, ok([]any{map[string]any{"success": true, "id": testAccountID}}))
+	if err := h.sub().SetGroupMembers(t.Context(), testGroupID, []string{testAccountID}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/groups/" + testGroupID + "/sub-accounts")
+	h.wantBody(0, `{"subAccountIdList":["`+testAccountID+`"]}`)
+}
+
+func TestSubAccountGroupPoliciesPathAndBody(t *testing.T) {
+	h := newHarness(t, ok([]any{map[string]any{"success": true, "id": testPolicyID, "name": "addPolicy"}}))
+	if err := h.sub().SetGroupPolicies(t.Context(), testGroupID, []string{testPolicyID}, true); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("POST /api/v1/groups/" + testGroupID + "/policies")
+	h.wantBody(0, `{"policyIdList":["`+testPolicyID+`"]}`)
+
+	h = newHarness(t, ok([]any{map[string]any{"success": true, "id": testPolicyID, "name": "removePolicy"}}))
+	if err := h.sub().SetGroupPolicies(t.Context(), testGroupID, []string{testPolicyID}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("DELETE /api/v1/groups/" + testGroupID + "/policies")
+}
+
+// 최종 접속 조회만 prefix 가 /sub-accounts 가 아니라 /users 다.
+func TestSubAccountAccessReadPaths(t *testing.T) {
+	h := newHarness(t,
+		ok(map[string]any{"subAccountId": testAccountID, "useConsolePermitIp": false}),
+		ok(map[string]any{"useApiAllowSource": false, "apiAllowSources": []any{}}),
+		ok(map[string]any{"subAccountId": testAccountID, "unusedDays": 0}),
+		ok(map[string]any{"groupId": testGroupID}),
+	)
+	svc := h.sub()
+	for _, get := range []func() (map[string]any, error){
+		func() (map[string]any, error) { return svc.ConsoleAccessRule(t.Context(), testAccountID) },
+		func() (map[string]any, error) { return svc.APIAccessRule(t.Context(), testAccountID) },
+		func() (map[string]any, error) { return svc.LastAccessSummary(t.Context(), testAccountID) },
+		func() (map[string]any, error) { return svc.Group(t.Context(), testGroupID) },
+	} {
+		if _, err := get(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.wantTails(
+		"GET /api/v1/sub-accounts/"+testAccountID+"/access-rules/console",
+		"GET /api/v1/sub-accounts/"+testAccountID+"/access-rules/api",
+		"GET /api/v1/users/"+testAccountID+"/last-access-summary",
+		"GET /api/v1/groups/"+testGroupID,
+	)
+}

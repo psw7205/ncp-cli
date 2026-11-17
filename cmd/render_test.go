@@ -829,6 +829,59 @@ func TestRenderRoles(t *testing.T) {
 	wantLines(t, render(func(w *bytes.Buffer) { renderRoles(w, nil, "deploy") }), "(역할 'deploy' 검색 결과 없음)")
 }
 
+func TestRenderGroup(t *testing.T) {
+	d := obj(t, `{"groupId":"g1","groupName":"devs","nrn":"nrn:PUB:IAM::1234567:Group/g1",
+		"subAccounts":[{"loginId":"deploy-bot","name":"배포봇","subAccountId":"id1","emailVerified":false}],
+		"policies":[{"policyId":"p1","policyName":"NCP_VPC_VIEWER","policyType":"SYSTEM_MANAGED","policyDesc":"읽기"}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderGroup(w, d) }),
+		"groupName   devs",
+		"groupId     g1",
+		"nrn         nrn:PUB:IAM::1234567:Group/g1",
+		"member      deploy-bot 배포봇 id=id1",
+		"policy      NCP_VPC_VIEWER [SYSTEM_MANAGED] id=p1",
+	)
+}
+
+// 제한이 꺼져 있으면 consolePermitIps 키 자체가 오지 않는다 (실호출 확인).
+func TestRenderAccessRules(t *testing.T) {
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderConsoleAccess(w, obj(t, `{"subAccountId":"id1","useConsolePermitIp":false}`))
+	}), "console ip  제한 없음")
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderConsoleAccess(w, obj(t, `{"subAccountId":"id1","useConsolePermitIp":true,"consolePermitIps":["10.0.0.0/8","192.0.2.1"]}`))
+	}), "console ip  10.0.0.0/8, 192.0.2.1")
+
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderAPIAccess(w, obj(t, `{"useApiAllowSource":false,"apiAllowSources":[]}`))
+	}), "api source  제한 없음")
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderAPIAccess(w, obj(t, `{"useApiAllowSource":true,"apiAllowSources":[
+			{"type":"IP","source":"192.0.2.0/24"},{"type":"VPC","source":"vpc-a"}]}`))
+	}), "api source  IP 192.0.2.0/24", "api source  VPC vpc-a")
+}
+
+// API 전용 계정은 lastLogin·lastGitLogin 키가 없고, 키를 안 쓴 계정은 lastAccessKeyUsed 가 없다 (실호출 확인).
+func TestRenderLastAccess(t *testing.T) {
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderLastAccess(w, obj(t, `{"subAccountId":"id1","unusedDays":0,
+			"lastAccessKeyUsed":[{"accessKey":"ncp_iam_X","lastUsed":"2026-11-01T00:00:00Z"}]}`))
+	}),
+		"last login  -",
+		"last git    -",
+		"unused days 0",
+		"access key  ncp_iam_X used=2026-11-01T00:00:00Z",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderLastAccess(w, obj(t, `{"subAccountId":"id1","lastLogin":"2026-09-01T00:00:00Z","unusedDays":61}`))
+	}),
+		"last login  2026-09-01T00:00:00Z",
+		"last git    -",
+		"unused days 61",
+		"access key  -",
+	)
+}
+
 func TestRenderPolicy(t *testing.T) {
 	d := obj(t, `{"policyName":"tempo-bucket-rw","policyId":"p1","policyType":"USER_CREATED","policyDesc":"",
 		"nrn":"nrn:PUB:IAM::1234567:Policy/p1","permissions":[
@@ -1143,6 +1196,12 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 			`{"roleName":"svc","roleType":"Service","roleNo":"r1"}`},
 		{"policy op", policyOpResult{ID: "id1", PolicyIDList: []string{"p1"}},
 			`{"id":"id1","policyIdList":["p1"]}`},
+		{"group-create", groupCreateResult{GroupName: "devs", GroupID: "g1"},
+			`{"groupName":"devs","groupId":"g1"}`},
+		{"group-rm", groupDeleteResult{GroupID: "g1", Deleted: true},
+			`{"groupId":"g1","deleted":true}`},
+		{"group-member-add", groupMemberResult{GroupID: "g1", SubAccountIDList: []string{"id1"}},
+			`{"groupId":"g1","subAccountIdList":["id1"]}`},
 		{"policy-create", policyWriteResult{PolicyID: "p1", PolicyName: "tempo-bucket-rw"},
 			`{"policyId":"p1","policyName":"tempo-bucket-rw"}`},
 		{"policy-delete", policyDeleteResult{PolicyID: "p1", Deleted: true},
