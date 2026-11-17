@@ -318,6 +318,103 @@ func TestRenderNKSVersions(t *testing.T) {
 		"1.32.3-nks.1      1.32.3")
 }
 
+func TestRenderNKSAddons(t *testing.T) {
+	ok := obj(t, `{"uuid":"a1","addonName":"nks-csi","version":"1.0.0","category":"storage","status":"running",
+		"message":"","latestVersion":""}`)
+	failed := obj(t, `{"uuid":"a2","addonName":"metrics","version":"0.7.0","category":"monitoring","status":"failed",
+		"message":"helm\nerror","latestVersion":"0.8.0"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSAddons(w, []map[string]any{ok, failed}) }),
+		"nks-csi [running] version=1.0.0 latest=- category=storage uuid=a1",
+		"metrics [failed] version=0.7.0 latest=0.8.0 category=monitoring uuid=a2",
+		`  message helm\nerror`,
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSAddons(w, nil) }), "(설치된 addon 없음)")
+}
+
+func TestRenderNKSAddon(t *testing.T) {
+	a := obj(t, `{"uuid":"a1","addonName":"nks-csi","displayName":"NKS Block Storage CSI","version":"1.0.0",
+		"configurationValues":"{}","category":"storage","status":"running","message":"","k8sVersion":"1.32.3-nks.1",
+		"latestVersion":"","createdAt":"2025-06-05T10:15:30.000Z","updatedAt":"2025-06-05T10:20:12.000Z"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSAddon(w, a) }),
+		"name         nks-csi",
+		"displayName  NKS Block Storage CSI",
+		"uuid         a1",
+		"status       running",
+		"version      1.0.0",
+		"latest       -",
+		"category     storage",
+		"k8sVersion   1.32.3-nks.1",
+		"values       {}",
+		"created      2025-06-05T10:15:30.000Z",
+		"updated      2025-06-05T10:20:12.000Z",
+	)
+}
+
+// 실물은 문서 예시와 달리 groups·namespaces 가 null 로 온다.
+func TestRenderNKSAccessEntries(t *testing.T) {
+	admin := obj(t, `{"uuid":"e1","entry":"nrn:PUB:IAM::1:SubAccount/x","groups":null,"username":"",
+		"policies":[{"scope":"cluster","type":"NKSClusterAdminPolicy","namespaces":null}]}`)
+	scoped := obj(t, `{"uuid":"e2","entry":"nrn:PUB:IAM::1:Role/y","groups":["dev"],
+		"policies":[{"scope":"namespace","type":"NKSEditPolicy","namespaces":["a","b"]}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSAccessEntries(w, []map[string]any{admin, scoped}) }),
+		"nrn:PUB:IAM::1:SubAccount/x uuid=e1 groups=-",
+		"  policy NKSClusterAdminPolicy scope=cluster",
+		"nrn:PUB:IAM::1:Role/y uuid=e2 groups=dev",
+		"  policy NKSEditPolicy scope=namespace namespaces=a,b",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSAccessEntries(w, nil) }), "(IAM 액세스 없음)")
+}
+
+func TestRenderNKSIPACL(t *testing.T) {
+	acl := obj(t, `{"defaultAction":"deny","entries":[{"action":"allow","address":"10.0.0.0/8","comment":"office"},
+		{"action":"allow","address":"1.2.3.4/32","comment":""}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSIPACL(w, acl) }),
+		"default deny",
+		"  allow  10.0.0.0/8         office",
+		"  allow  1.2.3.4/32",
+	)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSIPACL(w, obj(t, `{"defaultAction":"allow","entries":[]}`)) }),
+		"default allow",
+		"  (항목 없음)",
+	)
+}
+
+func TestRenderNKSOIDC(t *testing.T) {
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSOIDC(w, obj(t, `{"status":false}`)) }), "OIDC 비활성")
+
+	o := obj(t, `{"status":true,"clientId":"cid","issuerURL":"https://issuer.example.com","groupsClaim":"groups",
+		"groupsPrefix":"","usernameClaim":"email","usernamePrefix":""}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSOIDC(w, o) }),
+		"issuerURL      https://issuer.example.com",
+		"clientId       cid",
+		"usernameClaim  email",
+		"usernamePrefix -",
+		"groupsClaim    groups",
+		"groupsPrefix   -",
+		"requiredClaim  -",
+	)
+}
+
+func TestRenderNKSImagesAndSpecs(t *testing.T) {
+	img := obj(t, `{"label":"ubuntu-22.04-nksw","value":"SW.VSVR.OS.LNX64.UBNTU.SVR22.WRKND.G003|123"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSImages(w, []map[string]any{img}) }),
+		"ubuntu-22.04-nksw       SW.VSVR.OS.LNX64.UBNTU.SVR22.WRKND.G003|123")
+
+	spec := obj(t, `{"label":"s2-g3(vCPU 2EA, Memory 8GB)","value":"s2-g3","detail":{"cpuCount":2}}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSSpecs(w, []map[string]any{spec}) }),
+		"s2-g3  s2-g3(vCPU 2EA, Memory 8GB)")
+
+	// 틀린 softwareCode 는 에러가 아니라 빈 배열이라 원인을 같이 안내한다.
+	wantLines(t, render(func(w *bytes.Buffer) { renderNKSSpecs(w, nil) }),
+		"(스펙 없음 — softwareCode 는 'ncp nks images' 의 value 를 '|' 뒤까지 그대로 쓴다)")
+}
+
 func TestRenderPGList(t *testing.T) {
 	i := obj(t, `{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg",
 		"cloudPostgresqlInstanceStatusName":"running","isHa":true,"isMultiZone":false,

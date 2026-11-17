@@ -1,6 +1,7 @@
 // NKS (Ncloud Kubernetes Service) — signature v2 계열, 래퍼 없는 REST.
-// 성공 응답은 리소스 키 하나짜리 객체다({clusters} / {cluster} / {nodePool} / {nodes} /
-// {kubeconfig}). k8s 버전 조회만 맨몸 배열이 온다.
+// 성공 응답은 대개 리소스 키 하나짜리 객체다({clusters} / {cluster} / {nodePool} / {nodes} /
+// {kubeconfig} / {accessEntries} / {accessEntry}). addon 상세·IP ACL·OIDC 는 래퍼 없는 객체,
+// k8s 버전·서버 이미지·서버 스펙 조회는 맨몸 배열이 온다.
 //
 // 리전이 host 가 아니라 **URI path 에 박힌다** — KR `/vnks/v2`, 싱가포르 `/vnks/sgn-v2`,
 // 일본 `/vnks/jpn-v2`. host 는 `nks.apigw.ntruss.com` 하나라 엔드포인트 분해가 필요 없고,
@@ -51,6 +52,10 @@ type NKS struct {
 func NewNKS(c *Client, region string) *NKS { return &NKS{c: c, host: nksHost, region: region} }
 
 func (s *NKS) call(ctx context.Context, path string) (any, error) {
+	return s.send(ctx, "GET", path, nil)
+}
+
+func (s *NKS) send(ctx context.Context, method, path string, body any) (any, error) {
 	base, err := NKSBasePath(s.region)
 	if err != nil {
 		return nil, err
@@ -58,7 +63,7 @@ func (s *NKS) call(ctx context.Context, path string) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, nksTimeout)
 	defer cancel()
 
-	r, err := s.c.Request(ctx, s.host, "GET", base+path, nil)
+	r, err := s.c.Request(ctx, s.host, method, base+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -161,4 +166,121 @@ func (s *NKS) Versions(ctx context.Context, hypervisorCode string) ([]map[string
 		return nil, err
 	}
 	return AsObjs(v), nil
+}
+
+// addon 목록은 page 가 1-base 다. page=0 을 보내도 에러 없이 page 1 로 바뀌어 온다(실측).
+const nksAddonPageSize = 50
+
+func (s *NKS) Addons(ctx context.Context, uuid string) ([]map[string]any, error) {
+	all := []map[string]any{}
+	for page := 1; ; page++ {
+		d, err := s.callObj(ctx, fmt.Sprintf("/clusters/%s/addons?page=%d&size=%d", uuid, page, nksAddonPageSize))
+		if err != nil {
+			return nil, err
+		}
+		items := Objs(d, "addons")
+		all = append(all, items...)
+		if len(items) == 0 || float64(len(all)) >= Num(d, "totalCount") {
+			return all, nil
+		}
+	}
+}
+
+// ref 가 비면 경로가 목록 엔드포인트로 접혀 다른 응답을 상세로 읽게 된다.
+func (s *NKS) Addon(ctx context.Context, uuid, ref string) (map[string]any, error) {
+	if ref == "" {
+		return nil, errors.New("addon 이름 또는 uuid 가 필요하다")
+	}
+	return s.callObj(ctx, "/clusters/"+uuid+"/addons/"+encodeURIComponent(ref))
+}
+
+func (s *NKS) AccessEntries(ctx context.Context, uuid string) ([]map[string]any, error) {
+	d, err := s.callObj(ctx, "/clusters/"+uuid+"/access-entries")
+	if err != nil {
+		return nil, err
+	}
+	return Objs(d, "accessEntries"), nil
+}
+
+// 없는 entryUuid 는 404 가 아니라 200 + `{"accessEntry":{}}` 다(실측).
+func (s *NKS) AccessEntry(ctx context.Context, uuid, entryUUID string) (map[string]any, error) {
+	if entryUUID == "" {
+		return nil, errors.New("access entry uuid 가 필요하다")
+	}
+	d, err := s.callObj(ctx, "/clusters/"+uuid+"/access-entries/"+encodeURIComponent(entryUUID))
+	if err != nil {
+		return nil, err
+	}
+	e := Obj(d, "accessEntry")
+	if len(e) == 0 {
+		return nil, fmt.Errorf("access entry '%s' 없음 — 'ncp nks access-entries' 로 확인", entryUUID)
+	}
+	return e, nil
+}
+
+func (s *NKS) IPACL(ctx context.Context, uuid string) (map[string]any, error) {
+	return s.callObj(ctx, "/clusters/"+uuid+"/ip-acl")
+}
+
+func (s *NKS) OIDC(ctx context.Context, uuid string) (map[string]any, error) {
+	return s.callObj(ctx, "/clusters/"+uuid+"/oidc")
+}
+
+func (s *NKS) ServerImages(ctx context.Context, hypervisorCode string) ([]map[string]any, error) {
+	q := ""
+	if hypervisorCode != "" {
+		q = "?hypervisorCode=" + encodeURIComponent(hypervisorCode)
+	}
+	v, err := s.call(ctx, "/option/server-image"+q)
+	if err != nil {
+		return nil, err
+	}
+	return AsObjs(v), nil
+}
+
+// softwareCode 는 서버 이미지 조회의 value 를 그대로 받는다. KVM 은 `코드|이미지번호` 형태이고
+// `|` 앞만 보내면 400 이다. 존재하지 않는 코드는 에러가 아니라 200 + [] 다(실측).
+func (s *NKS) ServerSpecs(ctx context.Context, softwareCode, zoneCode string) ([]map[string]any, error) {
+	v, err := s.call(ctx, "/option/server-product-code?softwareCode="+encodeURIComponent(softwareCode)+
+		"&zoneCode="+encodeURIComponent(zoneCode))
+	if err != nil {
+		return nil, err
+	}
+	return AsObjs(v), nil
+}
+
+// NodePoolUpdate 는 updatenodepool 바디다. autoscale 은 항상 보낸다 — nodeCount 만 담은 바디가
+// 오토스케일 중인 노드풀에 무엇을 하는지 문서가 말하지 않으므로 그 형태를 만들지 않는다.
+// 고정 노드 수는 `{nodeCount, autoscale:{enabled:false}}`, 오토스케일은 nodeCount 없이
+// `{autoscale:{enabled:true,max,min}}` 이다 — 오래된 nodeCount 를 같이 보내면 그 값으로 조정될 수 있다.
+type NodePoolUpdate struct {
+	NodeCount *int              `json:"nodeCount,omitempty"`
+	Autoscale NodePoolAutoscale `json:"autoscale"`
+}
+
+type NodePoolAutoscale struct {
+	Enabled bool `json:"enabled"`
+	Max     int  `json:"max,omitempty"`
+	Min     int  `json:"min,omitempty"`
+}
+
+func (s *NKS) UpdateNodePool(ctx context.Context, uuid, instanceNo string, u NodePoolUpdate) error {
+	_, err := s.send(ctx, "PATCH", "/clusters/"+uuid+"/node-pool/"+instanceNo, u)
+	return err
+}
+
+// ResolveNodePool 은 숫자면 instanceNo, 아니면 이름으로 찾는다.
+func ResolveNodePool(ref string, pools []map[string]any) (map[string]any, error) {
+	if ref == "" {
+		return nil, errors.New("노드풀 이름 또는 instanceNo 가 필요하다")
+	}
+	key := "name"
+	if strings.Trim(ref, "0123456789") == "" {
+		key = "instanceNo"
+	}
+	return PickOne(ref, pools, RefSpec{
+		Kind: "nodePool", Hint: "'ncp nks nodepools' 로 확인",
+		NameKey: key, IDKey: "instanceNo", IDLabel: "instanceNo",
+		Detail: func(m map[string]any) string { return "(" + Str(m, "status") + ")" },
+	})
 }

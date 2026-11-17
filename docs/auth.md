@@ -104,7 +104,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Secret Manager | `{ code, data }` → `data ?? {}` | 없음 |
 | Global Edge | `{ code, message, result }` | `code != "0000"` |
 | Sub Account | 래퍼 없음. 목록 `{ page, items, isLast }`, 키 조회는 배열. 정책 삭제는 빈 본문 200 | `errorCode` 존재(**HTTP 검사보다 먼저**), `success == false` — 정책 유효성 확인만 예외로, `success: false` 가 확인 결과다 |
-| NKS | 리소스 키 하나짜리 객체. 버전 조회만 맨몸 배열 | 없음 |
+| NKS | 리소스 키 하나짜리 객체. addon 상세·IP ACL·OIDC 는 래퍼 없는 객체, 버전·서버 이미지·서버 스펙 조회는 맨몸 배열. 없는 access entry 는 404 가 아니라 200 + `{"accessEntry":{}}` | 없음 |
 | Billing | `{action}Response.{resource}List` (VPC 와 같다) | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Cloud Insight | 래퍼 없음. 배열 또는 객체 | 4xx + `{ code, msg }` (**HTTP 검사보다 먼저**) |
 | Cloud Log Analytics | `{ code, message, result }` — 성공은 `code: 0` | `code != 0` (400 으로도 온다 — **HTTP 검사보다 먼저**) |
@@ -122,6 +122,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Billing | `pageNo=1` (`pageSize=1000`, 0 은 906) | 빈 페이지 또는 누적 `>= totalRows` |
 | Cloud Insight 이벤트 | 바디 `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 누적 `>= totalRecords` |
 | Cloud Log Analytics 검색 | 바디 `pageNo=1` (`pageSize` 1~100, 총 1만 건 상한) | `isPaged == false` 또는 빈 페이지 |
+| NKS addon 목록 | `page=1` (`size=50`). `page=0` 은 에러 없이 1 로 바뀐다 | 빈 페이지 또는 누적 `>= totalCount` |
 | Server 목록 (서버 · ACG · NIC · 로그인 키) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버·로그인 키는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
 
 한쪽을 다른 쪽에 복사하면 첫 페이지를 두 번 읽거나 한 페이지를 빠뜨린다.

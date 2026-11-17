@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +22,17 @@ func newNKS(app *App) *cobra.Command {
 		return nks().ResolveCluster(c.Context(), arg(args, 0))
 	}
 
-	return service("nks", "Kubernetes Service — 클러스터·노드풀·노드·kubeconfig 조회",
+	// 클러스터 뒤의 ref 가 '' 면 클러스터를 해석하기 전에 거른다 — `"$VAR"` 가 비면 '' 가 들어온다.
+	refLeaf := func(s spec, run runFunc) *cobra.Command {
+		return leaf(s, func(c *cobra.Command, args []string) error {
+			if slices.Contains(args[1:], "") {
+				return fmt.Errorf("usage: ncp %s", s.line)
+			}
+			return run(c, args)
+		})
+	}
+
+	return service("nks", "Kubernetes Service — 클러스터·노드풀·addon·접근 설정 조회, 노드풀 노드 수 변경",
 		leaf(spec{line: "nks list", describe: "클러스터 목록", min: 0, max: 0},
 			func(c *cobra.Command, _ []string) error {
 				clusters, err := nks().Clusters(c.Context())
@@ -64,6 +77,84 @@ func newNKS(app *App) *cobra.Command {
 				return app.emit(c, nodes, func(w io.Writer) { renderNKSNodes(w, nodes) })
 			}),
 
+		leaf(spec{line: "nks addons <name|uuid>", describe: "설치된 addon 목록 — 버전·상태·최신 버전", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				cluster, err := resolved(c, args)
+				if err != nil {
+					return err
+				}
+				addons, err := nks().Addons(c.Context(), api.Str(cluster, "uuid"))
+				if err != nil {
+					return err
+				}
+				return app.emit(c, addons, func(w io.Writer) { renderNKSAddons(w, addons) })
+			}),
+
+		refLeaf(spec{line: "nks addon <name|uuid> <addonName|uuid>", describe: "설치된 addon 상세 — Helm values 재정의 포함", min: 2, max: 2},
+			func(c *cobra.Command, args []string) error {
+				cluster, err := resolved(c, args)
+				if err != nil {
+					return err
+				}
+				addon, err := nks().Addon(c.Context(), api.Str(cluster, "uuid"), args[1])
+				if err != nil {
+					return err
+				}
+				return app.emit(c, addon, func(w io.Writer) { renderNKSAddon(w, addon) })
+			}),
+
+		leaf(spec{line: "nks access-entries <name|uuid>", describe: "IAM 액세스 목록 — 주체 NRN·정책·그룹", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				cluster, err := resolved(c, args)
+				if err != nil {
+					return err
+				}
+				entries, err := nks().AccessEntries(c.Context(), api.Str(cluster, "uuid"))
+				if err != nil {
+					return err
+				}
+				return app.emit(c, entries, func(w io.Writer) { renderNKSAccessEntries(w, entries) })
+			}),
+
+		refLeaf(spec{line: "nks access-entry <name|uuid> <entryUuid>", describe: "IAM 액세스 상세", min: 2, max: 2},
+			func(c *cobra.Command, args []string) error {
+				cluster, err := resolved(c, args)
+				if err != nil {
+					return err
+				}
+				entry, err := nks().AccessEntry(c.Context(), api.Str(cluster, "uuid"), args[1])
+				if err != nil {
+					return err
+				}
+				return app.emit(c, entry, func(w io.Writer) { renderNKSAccessEntries(w, []map[string]any{entry}) })
+			}),
+
+		leaf(spec{line: "nks ipacl <name|uuid>", describe: "API 엔드포인트 IP ACL — 기본 동작과 항목", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				cluster, err := resolved(c, args)
+				if err != nil {
+					return err
+				}
+				acl, err := nks().IPACL(c.Context(), api.Str(cluster, "uuid"))
+				if err != nil {
+					return err
+				}
+				return app.emit(c, acl, func(w io.Writer) { renderNKSIPACL(w, acl) })
+			}),
+
+		leaf(spec{line: "nks oidc <name|uuid>", describe: "OIDC 인증 설정", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				cluster, err := resolved(c, args)
+				if err != nil {
+					return err
+				}
+				oidc, err := nks().OIDC(c.Context(), api.Str(cluster, "uuid"))
+				if err != nil {
+					return err
+				}
+				return app.emit(c, oidc, func(w io.Writer) { renderNKSOIDC(w, oidc) })
+			}),
+
 		// 문서는 IAM 인증(2022-02-13 이후 생성) 클러스터에서 "조회할 수 없다"고 하지만, 실측으로는
 		// 200 과 함께 users 섹션이 빠진 뼈대(CA·서버 주소·컨텍스트)가 온다. kubectl 인증까지
 		// 하려면 ncp-iam-authenticator 로 user 를 채워야 한다.
@@ -95,6 +186,59 @@ func newNKS(app *App) *cobra.Command {
 				}
 				return app.emit(c, versions, func(w io.Writer) { renderNKSVersions(w, versions) })
 			}),
+
+		leaf(spec{line: "nks images [XEN|KVM]", describe: "노드 서버 이미지 목록 — value 가 specs 의 softwareCode", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				images, err := nks().ServerImages(c.Context(), arg(args, 0))
+				if err != nil {
+					return err
+				}
+				return app.emit(c, images, func(w io.Writer) { renderNKSImages(w, images) })
+			}),
+
+		leaf(spec{line: "nks specs <softwareCode> <zoneCode>", describe: "이미지·존에서 고를 수 있는 노드 서버 스펙", min: 2, max: 2},
+			func(c *cobra.Command, args []string) error {
+				specs, err := nks().ServerSpecs(c.Context(), args[0], args[1])
+				if err != nil {
+					return err
+				}
+				return app.emit(c, specs, func(w io.Writer) { renderNKSSpecs(w, specs) })
+			}),
+
+		refLeaf(spec{
+			line:     "nks scale <name|uuid> <pool|instanceNo> <count|min..max>",
+			describe: "노드풀 노드 수 변경 — count 는 오토스케일을 끄고 고정, min..max 는 오토스케일",
+			min:      3, max: 3,
+		}, func(c *cobra.Command, args []string) error {
+			u, err := parseNodePoolScale(args[2])
+			if err != nil {
+				return err
+			}
+			svc := nks()
+			cluster, err := svc.ResolveCluster(c.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			pools, err := svc.NodePools(c.Context(), cluster)
+			if err != nil {
+				return err
+			}
+			pool, err := api.ResolveNodePool(args[1], pools)
+			if err != nil {
+				return err
+			}
+			res := nodePoolScaleResult{
+				UUID: api.Str(cluster, "uuid"), InstanceNo: api.Str(pool, "instanceNo"), Name: api.Str(pool, "name"),
+				NodeCount: u.NodeCount, Autoscale: u.Autoscale,
+			}
+			if err := svc.UpdateNodePool(c.Context(), res.UUID, res.InstanceNo, u); err != nil {
+				return err
+			}
+			return app.emit(c, res, func(w io.Writer) {
+				fmt.Fprintf(w, "%s (instanceNo=%s): nodes=%s autoscale=%s -> %s\n",
+					res.Name, res.InstanceNo, dash(pool, "nodeCount"), autoscaleSummary(pool), scaleSummary(u))
+			})
+		}),
 	)
 }
 
@@ -198,6 +342,135 @@ func renderNKSNodes(w io.Writer, nodes []map[string]any) {
 func renderNKSVersions(w io.Writer, versions []map[string]any) {
 	for _, v := range versions {
 		fmt.Fprintf(w, "%-18s%s\n", api.Str(v, "value"), api.Str(v, "label"))
+	}
+}
+
+type nodePoolScaleResult struct {
+	UUID       string                `json:"uuid"`
+	InstanceNo string                `json:"instanceNo"`
+	Name       string                `json:"name"`
+	NodeCount  *int                  `json:"nodeCount,omitempty"`
+	Autoscale  api.NodePoolAutoscale `json:"autoscale"`
+}
+
+// 오토스케일 상한 250 과 하한 1 은 문서의 바디 표 값이다. 고정 노드 수는 문서에 범위가 없어
+// 1 이상만 막는다 — 0 은 노드풀을 비우는 값이라 이 커맨드로 보내지 않는다.
+func parseNodePoolScale(s string) (api.NodePoolUpdate, error) {
+	if lo, hi, ok := strings.Cut(s, ".."); ok {
+		minN, err1 := strconv.Atoi(lo)
+		maxN, err2 := strconv.Atoi(hi)
+		if err1 != nil || err2 != nil || minN < 1 || maxN > 250 || minN > maxN {
+			return api.NodePoolUpdate{}, fmt.Errorf("오토스케일 범위는 1 <= min <= max <= 250 이다: '%s'", s)
+		}
+		return api.NodePoolUpdate{Autoscale: api.NodePoolAutoscale{Enabled: true, Max: maxN, Min: minN}}, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return api.NodePoolUpdate{}, fmt.Errorf("노드 수는 1 이상의 정수, 오토스케일은 min..max 다: '%s'", s)
+	}
+	return api.NodePoolUpdate{NodeCount: &n}, nil
+}
+
+func scaleSummary(u api.NodePoolUpdate) string {
+	if u.Autoscale.Enabled {
+		return fmt.Sprintf("autoscale=%d..%d", u.Autoscale.Min, u.Autoscale.Max)
+	}
+	return fmt.Sprintf("nodes=%d autoscale=off", *u.NodeCount)
+}
+
+func renderNKSAddons(w io.Writer, addons []map[string]any) {
+	if len(addons) == 0 {
+		fmt.Fprintln(w, "(설치된 addon 없음)")
+		return
+	}
+	for _, a := range addons {
+		fmt.Fprintf(w, "%s [%s] version=%s latest=%s category=%s uuid=%s\n",
+			api.Str(a, "addonName"), api.Str(a, "status"), api.Str(a, "version"),
+			orDash(api.Str(a, "latestVersion")), api.Str(a, "category"), api.Str(a, "uuid"))
+		if m := api.Str(a, "message"); m != "" {
+			fmt.Fprintf(w, "  message %s\n", printable(m))
+		}
+	}
+}
+
+func renderNKSAddon(w io.Writer, a map[string]any) {
+	r := rows{w: w, width: 13}
+	r.put("name", api.Str(a, "addonName"))
+	r.put("displayName", api.Str(a, "displayName"))
+	r.put("uuid", api.Str(a, "uuid"))
+	r.put("status", api.Str(a, "status"))
+	if m := api.Str(a, "message"); m != "" {
+		r.put("message", printable(m))
+	}
+	r.put("version", api.Str(a, "version"))
+	r.put("latest", orDash(api.Str(a, "latestVersion")))
+	r.put("category", api.Str(a, "category"))
+	r.put("k8sVersion", api.Str(a, "k8sVersion"))
+	r.put("values", printable(api.Str(a, "configurationValues")))
+	r.put("created", api.Str(a, "createdAt"))
+	r.put("updated", api.Str(a, "updatedAt"))
+}
+
+func renderNKSAccessEntries(w io.Writer, entries []map[string]any) {
+	if len(entries) == 0 {
+		fmt.Fprintln(w, "(IAM 액세스 없음)")
+		return
+	}
+	for _, e := range entries {
+		fmt.Fprintf(w, "%s uuid=%s groups=%s\n",
+			api.Str(e, "entry"), api.Str(e, "uuid"), joinOrDash(api.StrList(e, "groups")))
+		for _, p := range api.Objs(e, "policies") {
+			ns := ""
+			if list := api.StrList(p, "namespaces"); len(list) > 0 {
+				ns = " namespaces=" + strings.Join(list, ",")
+			}
+			fmt.Fprintf(w, "  policy %s scope=%s%s\n", api.Str(p, "type"), api.Str(p, "scope"), ns)
+		}
+	}
+}
+
+func renderNKSIPACL(w io.Writer, acl map[string]any) {
+	fmt.Fprintf(w, "default %s\n", api.Str(acl, "defaultAction"))
+	entries := api.Objs(acl, "entries")
+	if len(entries) == 0 {
+		fmt.Fprintln(w, "  (항목 없음)")
+		return
+	}
+	for _, e := range entries {
+		line := fmt.Sprintf("  %-6s %-18s %s", api.Str(e, "action"), api.Str(e, "address"), printable(api.Str(e, "comment")))
+		fmt.Fprintln(w, strings.TrimRight(line, " "))
+	}
+}
+
+func renderNKSOIDC(w io.Writer, o map[string]any) {
+	if !api.Bool(o, "status") {
+		fmt.Fprintln(w, "OIDC 비활성")
+		return
+	}
+	r := rows{w: w, width: 15}
+	r.put("issuerURL", api.Str(o, "issuerURL"))
+	r.put("clientId", api.Str(o, "clientId"))
+	r.put("usernameClaim", orDash(api.Str(o, "usernameClaim")))
+	r.put("usernamePrefix", orDash(api.Str(o, "usernamePrefix")))
+	r.put("groupsClaim", orDash(api.Str(o, "groupsClaim")))
+	r.put("groupsPrefix", orDash(api.Str(o, "groupsPrefix")))
+	r.put("requiredClaim", orDash(api.Str(o, "requiredClaim")))
+}
+
+func renderNKSImages(w io.Writer, images []map[string]any) {
+	for _, i := range images {
+		fmt.Fprintf(w, "%-24s%s\n", api.Str(i, "label"), api.Str(i, "value"))
+	}
+}
+
+// 틀린 softwareCode 는 에러가 아니라 빈 배열로 온다.
+func renderNKSSpecs(w io.Writer, specs []map[string]any) {
+	if len(specs) == 0 {
+		fmt.Fprintln(w, "(스펙 없음 — softwareCode 는 'ncp nks images' 의 value 를 '|' 뒤까지 그대로 쓴다)")
+		return
+	}
+	for _, s := range specs {
+		fmt.Fprintf(w, "%s  %s\n", api.Str(s, "value"), api.Str(s, "label"))
 	}
 }
 

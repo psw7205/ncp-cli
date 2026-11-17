@@ -99,6 +99,8 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ./ncp subaccount policy-validate policy.json    # 생성 전 확인 — 유효하지 않으면 exit 1
 ./ncp subaccount policy-create policy.json      # 본문은 createpolicy 요청 바디 JSON ('-' 는 stdin)
 ./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
+./ncp nks images KVM                            # value 를 '|' 뒤까지 그대로 nks specs 에 넘긴다
+./ncp nks scale prod pool-1 2..5                # 노드풀 오토스케일 범위 (숫자 하나면 오토스케일을 끄고 고정)
 ./ncp billing products 202608 202609            # 서비스별 청구 비용 (최대 3개월)
 ./ncp insight query 'server(vpc)' avg_cpu_used_rto instanceNo=12345678 from=6h
 ./ncp logs search q=error type=cdb_postgresql limit=50

@@ -39,8 +39,8 @@ func TestUsageTree(t *testing.T) {
 	if services != 11 {
 		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 93 {
-		t.Errorf("커맨드 %d개, 기대 93개", commands)
+	if commands != 102 {
+		t.Errorf("커맨드 %d개, 기대 102개", commands)
 	}
 
 	for _, want := range []string{
@@ -99,7 +99,7 @@ func TestUnknownCommandListsAvailable(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{"vpc", "usage: ncp vpc <list | routes | nacl | nat | peering>"},
 		{"vpc toString", "usage: ncp vpc <list | routes | nacl | nat | peering>"},
-		{"nks", "usage: ncp nks <list | get | nodepools | nodes | kubeconfig | versions>"},
+		{"nks", "usage: ncp nks <list | get | nodepools | nodes | addons | addon | access-entries | access-entry | ipacl | oidc | kubeconfig | versions | images | specs | scale>"},
 	} {
 		r := execute(t, nil, strings.Fields(tc.args)...)
 		r.wantErr(t, tc.want)
@@ -178,6 +178,14 @@ func TestArgCountValidation(t *testing.T) {
 		{[]string{"server", "rename", "", "app-w2"}, "usage: ncp server rename <name|serverInstanceNo> <newName>"},
 		{[]string{"server", "zones", "KR", "x"}, "usage: ncp server zones [regionCode]"},
 		{[]string{"pg", "specs"}, "usage: ncp pg specs <imageProductCode>"},
+		{[]string{"nks", "addon", "x"}, "usage: ncp nks addon <name|uuid> <addonName|uuid>"},
+		{[]string{"nks", "access-entry", "x"}, "usage: ncp nks access-entry <name|uuid> <entryUuid>"},
+		{[]string{"nks", "specs", "SW.X|1"}, "usage: ncp nks specs <softwareCode> <zoneCode>"},
+		{[]string{"nks", "scale", "x", "pool"}, "usage: ncp nks scale <name|uuid> <pool|instanceNo> <count|min..max>"},
+		// 클러스터 뒤의 '' 는 클러스터 해석(API 왕복) 전에 인자 오류여야 한다
+		{[]string{"nks", "addon", "x", ""}, "usage: ncp nks addon <name|uuid> <addonName|uuid>"},
+		{[]string{"nks", "access-entry", "x", ""}, "usage: ncp nks access-entry <name|uuid> <entryUuid>"},
+		{[]string{"nks", "scale", "x", "", "3"}, "usage: ncp nks scale <name|uuid> <pool|instanceNo> <count|min..max>"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
@@ -227,6 +235,13 @@ func TestLocalValidationBeforeRequest(t *testing.T) {
 		{[]string{"server", "protect", "x", "true"}, "반납 보호는 on 또는 off 다: 'true'"},
 		{[]string{"server", "rename", "x", "App_W"}, "서버 이름은 영문 소문자로 시작하는"},
 		{[]string{"server", "rename", "x", "app-"}, "서버 이름은 영문 소문자로 시작하는"},
+		// 0 은 노드풀을 비운다 — 오토스케일 하한 1 과 맞춰 막는다
+		{[]string{"nks", "scale", "x", "pool", "0"}, "노드 수는 1 이상의 정수, 오토스케일은 min..max 다: '0'"},
+		{[]string{"nks", "scale", "x", "pool", "three"}, "노드 수는 1 이상의 정수"},
+		{[]string{"nks", "scale", "x", "pool", "0..3"}, "오토스케일 범위는 1 <= min <= max <= 250 이다: '0..3'"},
+		{[]string{"nks", "scale", "x", "pool", "5..2"}, "오토스케일 범위는"},
+		{[]string{"nks", "scale", "x", "pool", "1..251"}, "오토스케일 범위는"},
+		{[]string{"nks", "scale", "x", "pool", "1.."}, "오토스케일 범위는"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
