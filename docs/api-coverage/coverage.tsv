@@ -81,30 +81,30 @@ compute-vserver-server-setprotectservertermination	server	implemented	server pro
 compute-vserver-server-startserverinstances	server	implemented	server start	실계정 미호출 — 요청 형태는 하네스로만 고정
 compute-vserver-server-stopserverinstances	server	implemented	server stop	실계정 미호출 — 요청 형태는 하네스로만 고정
 compute-vserver-server-terminateserverinstances	server	not-implemented		
-database-vpostgresql-addcloudpostgresqldatabaselist	pg	not-implemented		
-database-vpostgresql-addcloudpostgresqluserlist	pg	not-implemented		
-database-vpostgresql-changecloudpostgresqluserlist	pg	not-implemented		
+database-vpostgresql-addcloudpostgresqldatabaselist	pg	implemented	pg db-add	실계정 미호출 — 요청 형태는 하네스로만 고정
+database-vpostgresql-addcloudpostgresqluserlist	pg	implemented	pg user-add	실계정 미호출 — 요청 형태는 하네스로만 고정. 비밀번호가 GET 쿼리로 간다 — 에러 문장에서 지운다. 문서 표의 파라미터 이름 뒤 공백은 오타
+database-vpostgresql-changecloudpostgresqluserlist	pg	implemented	pg user-set	실계정 미호출 — 요청 형태는 하네스로만 고정. 준 항목만 보낸다 — isReplicationRole 기본값을 실으면 권한이 회수된다
 database-vpostgresql-createcloudpostgresqlinstance	pg	not-implemented		
 database-vpostgresql-createcloudpostgresqlreadreplicainstance	pg	not-implemented		
-database-vpostgresql-deletecloudpostgresqldatabaselist	pg	not-implemented		
+database-vpostgresql-deletecloudpostgresqldatabaselist	pg	implemented	pg db-rm	실계정 미호출 — 요청 형태는 하네스로만 고정. 문서 표의 cloudPostgresqlInstanceNo 뒤에 공백 오타가 있다(curl 예시가 맞다)
 database-vpostgresql-deletecloudpostgresqlinstance	pg	implemented	pg rm	반납 보호를 바꾸는 API 가 없다 — 해제는 콘솔에서만
 database-vpostgresql-deletecloudpostgresqlreadreplicainstance	pg	not-implemented		
-database-vpostgresql-deletecloudpostgresqluserlist	pg	not-implemented		
+database-vpostgresql-deletecloudpostgresqluserlist	pg	implemented	pg user-rm	실계정 미호출 — 요청 형태는 하네스로만 고정
 database-vpostgresql-exportbackuptoobjectstorage	pg	not-implemented		
 database-vpostgresql-exportdbserverlogtoobjectstorage	pg	not-implemented		
 database-vpostgresql-getcloudpostgresqlbackupdetaillist	pg	implemented	pg backups	
 database-vpostgresql-getcloudpostgresqlbackuplist	pg	implemented	pg backups	instanceNo 를 받지 않는 인스턴스별 요약이다
-database-vpostgresql-getcloudpostgresqlbucketlist	pg	not-implemented		
+database-vpostgresql-getcloudpostgresqlbucketlist	pg	implemented	pg buckets	필드 표는 bucket 이지만 실물은 bucketName. 서버 번호를 줘도 목록이 같아(실측) 받지 않는다
 database-vpostgresql-getcloudpostgresqldatabaselist	pg	implemented	pg databases	
 database-vpostgresql-getcloudpostgresqlimageproductlist	pg	implemented	pg versions	문서에 없는 engineVersionCode 가 온다 — 이미지 코드가 버전 간에 겹쳐 이것으로만 구분된다
 database-vpostgresql-getcloudpostgresqlinstancedetail	pg	implemented	pg get	
 database-vpostgresql-getcloudpostgresqlinstancelist	pg	implemented	pg list	원소는 요약이라 엔진 버전·도메인·백업 설정이 없다(실측) — 상세는 pg get
 database-vpostgresql-getcloudpostgresqlproductlist	pg	implemented	pg specs	
-database-vpostgresql-getcloudpostgresqltargetsubnetlist	pg	not-implemented		
-database-vpostgresql-getcloudpostgresqltargetvpclist	pg	not-implemented		
+database-vpostgresql-getcloudpostgresqltargetsubnetlist	pg	implemented	pg subnets	없는 vpcNo 에도 200 + 빈 목록 — 대상 VPC 목록으로 먼저 확인한다
+database-vpostgresql-getcloudpostgresqltargetvpclist	pg	implemented	pg vpcs	
 database-vpostgresql-getcloudpostgresqluserlist	pg	implemented	pg users	
-database-vpostgresql-getdbserverloglist	pg	not-implemented		
-database-vpostgresql-rebootcloudpostgresqlserverinstance	pg	not-implemented		
+database-vpostgresql-getdbserverloglist	pg	implemented	pg logs	pageNo 없이 부르면 전량이 온다. 주면 0-base
+database-vpostgresql-rebootcloudpostgresqlserverinstance	pg	implemented	pg reboot	실계정 미호출 — 요청 형태는 하네스로만 고정. 서버 번호를 받는다 — Secondary 는 로컬에서 거부
 edge-activate	edge	implemented	edge start	요청 형태만 테스트로 고정. 실호출 미검증
 edge-create	edge	not-implemented		
 edge-delete	edge	implemented	edge rm	요청 형태만 테스트로 고정. 실호출 미검증 — 되돌릴 수 없다

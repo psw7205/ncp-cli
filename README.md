@@ -92,6 +92,9 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ./ncp server stop app-w app-x                   # 여러 대를 한 요청으로 — 상태 전이는 비동기
 ./ncp server protect app-w off                  # 반납 보호 해제 (on|off 외의 값은 거부)
 ./ncp pg get prod-pg                            # PostgreSQL 서버별 역할·존·스토리지·백업 설정
+./ncp pg logs prod-pg                           # DB 서버 로그 파일 (서버를 생략하면 Primary)
+printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-   # 비밀번호는 stdin 으로만
+./ncp pg user-set prod-pg app_rw replication=off  # 준 항목만 바꾼다
 ./ncp secret list                               # 시크릿 목록 (값 미노출)
 ./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만
 ./ncp edge purge cdn '/static/*.png'            # 유형을 대상 형식에서 판별

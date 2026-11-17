@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const pgQuery = "?regionCode=KR&responseFormatType=json"
 
@@ -157,4 +160,167 @@ func TestPGDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.wantTails("GET /vpostgresql/v2/deleteCloudPostgresqlInstance" + pgQuery + "&cloudPostgresqlInstanceNo=100")
+}
+
+var testPGHA = map[string]any{
+	"cloudPostgresqlInstanceNo": "100", "cloudPostgresqlServiceName": "prod-pg",
+	"cloudPostgresqlServerInstanceList": []any{
+		map[string]any{"cloudPostgresqlServerInstanceNo": "102", "cloudPostgresqlServerName": "prod-pg-002",
+			"cloudPostgresqlServerRole": map[string]any{"code": "H", "codeName": "Secondary"}},
+		map[string]any{"cloudPostgresqlServerInstanceNo": "101", "cloudPostgresqlServerName": "prod-pg-001",
+			"cloudPostgresqlServerRole": map[string]any{"code": "M", "codeName": "Primary"}},
+	},
+}
+
+func TestPGPickServer(t *testing.T) {
+	for _, tc := range []struct{ ref, want string }{{"", "101"}, {"prod-pg-002", "102"}, {"102", "102"}} {
+		sv, err := PickServer(testPGHA, tc.ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Str(sv, "cloudPostgresqlServerInstanceNo"); got != tc.want {
+			t.Errorf("ref %q: got %s, want %s", tc.ref, got, tc.want)
+		}
+	}
+	_, err := PickServer(testPGHA, "nope")
+	wantErr(t, err, "server 'nope' 없음 — 'ncp pg get prod-pg' 로 확인")
+}
+
+func TestPGServerLogs(t *testing.T) {
+	h := newHarness(t, pgStub("getDbServerLogList", "cloudPostgresqlDbServerLogList",
+		map[string]any{"fileName": "postgresql-2026-11-17_000000.log", "fileSize": 82217}))
+
+	got, err := h.pg("KR").ServerLogs(t.Context(), "101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// pageNo 를 주지 않아야 전량이 온다 — 주면 0-base 페이지 하나만 온다.
+	h.wantTails("GET /vpostgresql/v2/getDbServerLogList" + pgQuery + "&logType=POSTGRESQL_LOG&cloudPostgresqlServerInstanceNo=101")
+	if len(got) != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// 없는 vpcNo 는 에러 없이 빈 subnet 목록이 된다 — 대상 VPC 목록으로 먼저 확인해 거부한다.
+func TestPGResolveTargetVPCRejectsUnknown(t *testing.T) {
+	vpcs := pgStub("getCloudPostgresqlTargetVpcList", "targetVpcList",
+		map[string]any{"vpcNo": "200", "vpcName": "main", "ipv4Cidr": "10.0.0.0/16"})
+	h := newHarness(t, vpcs, vpcs, pgStub("getCloudPostgresqlTargetSubnetList", "targetSubnetList"))
+
+	svc := h.pg("KR")
+	_, err := svc.ResolveTargetVPC(t.Context(), "1")
+	wantErr(t, err, "vpc '1' 없음 — 'ncp pg vpcs' 로 확인")
+
+	vpc, err := svc.ResolveTargetVPC(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TargetSubnets(t.Context(), Str(vpc, "vpcNo"), "SW.VPGSL.G003"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpostgresql/v2/getCloudPostgresqlTargetVpcList"+pgQuery,
+		"GET /vpostgresql/v2/getCloudPostgresqlTargetVpcList"+pgQuery,
+		"GET /vpostgresql/v2/getCloudPostgresqlTargetSubnetList"+pgQuery+"&vpcNo=200&cloudPostgresqlImageProductCode=SW.VPGSL.G003",
+	)
+}
+
+func TestPGBuckets(t *testing.T) {
+	h := newHarness(t, pgStub("getCloudPostgresqlBucketList", "cloudPostgresqlBucketList", map[string]any{"bucketName": "db-backup"}))
+
+	got, err := h.pg("KR").Buckets(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpostgresql/v2/getCloudPostgresqlBucketList" + pgQuery)
+	if len(got) != 1 || Str(got[0], "bucketName") != "db-backup" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestPGDatabaseAndUserListMutations(t *testing.T) {
+	h := newHarness(t,
+		pgStub("addCloudPostgresqlDatabaseList", "x"),
+		pgStub("deleteCloudPostgresqlDatabaseList", "x"),
+		pgStub("deleteCloudPostgresqlUserList", "x"))
+
+	svc := h.pg("KR")
+	if err := svc.AddDatabases(t.Context(), "100", "app", []string{"orders", "audit"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteDatabases(t.Context(), "100", []string{"orders"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteUsers(t.Context(), "100", []string{"app_ro", "app_rw"}); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /vpostgresql/v2/addCloudPostgresqlDatabaseList"+pgQuery+"&cloudPostgresqlInstanceNo=100"+
+			"&cloudPostgresqlDatabaseList.1.name=orders&cloudPostgresqlDatabaseList.1.owner=app"+
+			"&cloudPostgresqlDatabaseList.2.name=audit&cloudPostgresqlDatabaseList.2.owner=app",
+		"GET /vpostgresql/v2/deleteCloudPostgresqlDatabaseList"+pgQuery+"&cloudPostgresqlInstanceNo=100&cloudPostgresqlDatabaseList.1.name=orders",
+		"GET /vpostgresql/v2/deleteCloudPostgresqlUserList"+pgQuery+"&cloudPostgresqlInstanceNo=100"+
+			"&cloudPostgresqlUserList.1.name=app_ro&cloudPostgresqlUserList.2.name=app_rw",
+	)
+}
+
+// '#' 를 인코딩하지 않으면 쿼리가 거기서 잘리고, '=' '%' '?' 는 파라미터 경계를 흐린다.
+func TestPGAddUserEncodesPassword(t *testing.T) {
+	h := newHarness(t, pgStub("addCloudPostgresqlUserList", "x"))
+	off := false
+
+	err := h.pg("KR").AddUser(t.Context(), "100", PGUser{Name: "app_rw", ClientCIDR: "10.0.0.0/16", Password: "Ab1#%=?x", Replication: &off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpostgresql/v2/addCloudPostgresqlUserList" + pgQuery + "&cloudPostgresqlInstanceNo=100" +
+		"&cloudPostgresqlUserList.1.name=app_rw&cloudPostgresqlUserList.1.clientCidr=10.0.0.0%2F16" +
+		"&cloudPostgresqlUserList.1.password=Ab1%23%25%3D%3Fx&cloudPostgresqlUserList.1.isReplicationRole=false")
+}
+
+// 변경은 준 항목만 보낸다. isReplicationRole=false 가 기본으로 실리면 권한이 조용히 회수된다.
+func TestPGChangeUserSendsOnlyGivenFields(t *testing.T) {
+	h := newHarness(t, pgStub("changeCloudPostgresqlUserList", "x"))
+
+	if err := h.pg("KR").ChangeUser(t.Context(), "100", PGUser{Name: "app_rw", ClientCIDR: "10.1.0.0/16"}); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpostgresql/v2/changeCloudPostgresqlUserList" + pgQuery +
+		"&cloudPostgresqlInstanceNo=100&cloudPostgresqlUserList.1.name=app_rw&cloudPostgresqlUserList.1.clientCidr=10.1.0.0%2F16")
+}
+
+// 전송 실패의 *url.Error 는 요청 URL(비밀번호가 든 쿼리)을 통째로 문장에 싣는다.
+func TestPGUserPasswordNeverInTransportError(t *testing.T) {
+	h := newHarness(t)
+	h.srv.Close()
+	pw := "Ab1#%=?x"
+
+	err := h.pg("KR").AddUser(t.Context(), "100", PGUser{Name: "app_rw", ClientCIDR: "10.0.0.0/16", Password: pw})
+	wantErr(t, err, "cloudPostgresqlUserList.1.password=****")
+	for _, leak := range []string{pw, encodeURIComponent(pw)} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("에러에 비밀번호가 남았다 (%q): %s", leak, err)
+		}
+	}
+}
+
+func TestPGUserPasswordNeverInAPIError(t *testing.T) {
+	pw := "Ab1!xyz9"
+	h := newHarness(t, rawStub(400,
+		`{"responseError":{"returnCode":"5001000","returnMessage":"invalid password `+pw+`"}}`))
+
+	err := h.pg("KR").ChangeUser(t.Context(), "100", PGUser{Name: "app_rw", Password: pw})
+	wantErr(t, err, "API error — 5001000 invalid password ****")
+	if strings.Contains(err.Error(), pw) {
+		t.Errorf("에러에 비밀번호가 남았다: %s", err)
+	}
+}
+
+func TestPGReboot(t *testing.T) {
+	h := newHarness(t, pgStub("rebootCloudPostgresqlServerInstance", "cloudPostgresqlInstanceList", testPGDetail))
+
+	if err := h.pg("KR").Reboot(t.Context(), "101"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /vpostgresql/v2/rebootCloudPostgresqlServerInstance" + pgQuery + "&cloudPostgresqlServerInstanceNo=101")
 }

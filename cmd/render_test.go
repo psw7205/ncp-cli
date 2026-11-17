@@ -619,6 +619,46 @@ func TestRenderPGVersions(t *testing.T) {
 		"17.11    G3 SW.VPGSL.G003  Rocky 8 with PostgreSQL")
 }
 
+func TestRenderPGLogsAndTargets(t *testing.T) {
+	sv := obj(t, `{"cloudPostgresqlServerInstanceNo":"101","cloudPostgresqlServerName":"prod-pg-001",
+		"cloudPostgresqlServerRole":{"code":"M","codeName":"Primary"}}`)
+	l := obj(t, `{"fileName":"postgresql-2026-11-17_000000.log","fileSize":82217,"fileDate":"2026-11-17T16:11:22+0900"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGLogs(w, sv, []map[string]any{l}) }),
+		"# prod-pg-001 (Primary) serverNo=101",
+		"postgresql-2026-11-17_000000.log size=80.3KB modified=2026-11-17T16:11:22+0900")
+
+	v := obj(t, `{"vpcNo":"200","vpcName":"main","ipv4Cidr":"10.0.0.0/16","regionCode":"KR","createdDate":"2026-01-12T11:42:28+0900"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGTargetVPCs(w, []map[string]any{v}, "KR") }),
+		"main vpcNo=200 10.0.0.0/16 created=2026-01-12T11:42:28+0900")
+
+	s := obj(t, `{"subnetNo":"300","subnetName":"db","vpcNo":"200","zoneCode":"KR-1","subnet":"10.0.2.0/24","isPublic":false}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGTargetSubnets(w, []map[string]any{s}) }),
+		"db subnetNo=300 KR-1 10.0.2.0/24 public=N")
+
+	b := obj(t, `{"bucketName":"db-backup"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderPGBuckets(w, []map[string]any{b}) }), "db-backup")
+}
+
+func TestRenderPGMutations(t *testing.T) {
+	on := true
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderPGUserResult(w, pgUserResult{InstanceNo: "100", Action: "change", UserNameList: []string{"app_rw"},
+			IsReplicationRole: &on, PasswordSet: true})
+	}),
+		"사용자 변경 요청됨: app_rw replication=Y password=(stdin) — instanceNo=100",
+		"확인: ncp pg users 100")
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderPGNamesResult(w, "DB 추가 요청됨", "100", []string{"orders", "audit"}, "pg databases")
+	}),
+		"DB 추가 요청됨: orders, audit — instanceNo=100",
+		"확인: ncp pg databases 100")
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderPGReboot(w, pgRebootResult{InstanceNo: "100", ServerInstanceNo: "101", ServerName: "prod-pg-001"}, "Primary")
+	}),
+		"재시작 요청됨: prod-pg-001 (Primary) serverNo=101 — instanceNo=100",
+		"상태 확인: ncp pg get 100")
+}
+
 // Unix ms → ISO. toISOString 은 소수 세 자리를 항상 찍는다.
 func TestTSISO(t *testing.T) {
 	m := obj(t, `{"registerDate":1753065580243,"zero":0,"str":"1753065580243","nul":null}`)
@@ -1118,6 +1158,16 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 			`{"serverInstanceNo":"11","serverName":"app-w2"}`},
 		{"pg rm", pgDeleteResult{InstanceNo: "100", ServiceName: "prod-pg", Deleted: true},
 			`{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg","deleted":true}`},
+		// 비밀번호 필드가 없다 — 바꿨는지만 passwordSet 으로 남는다
+		{"pg user-add", pgUserResult{InstanceNo: "100", Action: "add", UserNameList: []string{"app_rw"},
+			ClientCIDR: "10.0.0.0/16", IsReplicationRole: new(bool), PasswordSet: true},
+			`{"cloudPostgresqlInstanceNo":"100","action":"add","userNameList":["app_rw"],"clientCidr":"10.0.0.0/16","isReplicationRole":false,"passwordSet":true}`},
+		{"pg user-rm", pgUserResult{InstanceNo: "100", Action: "delete", UserNameList: []string{"a_ro", "a_rw"}},
+			`{"cloudPostgresqlInstanceNo":"100","action":"delete","userNameList":["a_ro","a_rw"]}`},
+		{"pg db-add", pgDatabaseResult{InstanceNo: "100", Action: "add", DatabaseNameList: []string{"orders"}, Owner: "app_rw"},
+			`{"cloudPostgresqlInstanceNo":"100","action":"add","databaseNameList":["orders"],"owner":"app_rw"}`},
+		{"pg reboot", pgRebootResult{InstanceNo: "100", ServerInstanceNo: "101", ServerName: "prod-pg-001"},
+			`{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServerInstanceNo":"101","cloudPostgresqlServerName":"prod-pg-001"}`},
 	} {
 		if got := compactJSON(tc.v); got != tc.want {
 			t.Errorf("%s:\n  got  %s\n  want %s", tc.name, got, tc.want)

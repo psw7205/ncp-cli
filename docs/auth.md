@@ -72,7 +72,7 @@ URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.g
 | 서비스 | host | 비고 |
 |---|---|---|
 | 공통 API (VPC, Server, ACG 등) | `https://ncloud.apigw.ntruss.com` | 서비스 전용 host 없음 |
-| Cloud DB for PostgreSQL | `https://ncloud.apigw.ntruss.com` | 공통 API host 에 `/vpostgresql/v2/` prefix. 목록 API 원소는 엔진 버전·도메인·백업 설정이 빠진 요약이라 상세 조회를 따로 부른다 |
+| Cloud DB for PostgreSQL | `https://ncloud.apigw.ntruss.com` | 공통 API host 에 `/vpostgresql/v2/` prefix. 목록 API 원소는 엔진 버전·도메인·백업 설정이 빠진 요약이라 상세 조회를 따로 부른다. 사용자 추가·변경은 비밀번호를 쿼리스트링으로 보낸다 — 전송 에러(`*url.Error`)가 URL 을 실으므로 에러에서 지운다 |
 | Cloud Functions | `https://cloudfunctions.apigw.ntruss.com` | 싱가포르 `sg-`, 일본 `jp-` prefix |
 | SENS (SMS/Push) | `https://sens.apigw.ntruss.com` | |
 | Geolocation | `https://geolocation.apigw.ntruss.com` | |
@@ -124,6 +124,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Cloud Log Analytics 검색 | 바디 `pageNo=1` (`pageSize` 1~100, 총 1만 건 상한) | `isPaged == false` 또는 빈 페이지 |
 | NKS addon 목록 | `page=1` (`size=50`). `page=0` 은 에러 없이 1 로 바뀐다 | 빈 페이지 또는 누적 `>= totalCount` |
 | Server 목록 (서버 · ACG · NIC · 로그인 키) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버·로그인 키는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
+| PostgreSQL 서버 로그 | 페이징하지 않는다 — `pageNo` 없이 부르면 전량이 온다. 주면 **0-base** (`pageNo=1` 은 둘째 페이지) | - |
 
 한쪽을 다른 쪽에 복사하면 첫 페이지를 두 번 읽거나 한 페이지를 빠뜨린다.
 

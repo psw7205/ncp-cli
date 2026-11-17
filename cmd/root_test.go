@@ -39,8 +39,8 @@ func TestUsageTree(t *testing.T) {
 	if services != 11 {
 		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 110 {
-		t.Errorf("커맨드 %d개, 기대 110개", commands)
+	if commands != 120 {
+		t.Errorf("커맨드 %d개, 기대 120개", commands)
 	}
 
 	for _, want := range []string{
@@ -245,12 +245,50 @@ func TestLocalValidationBeforeRequest(t *testing.T) {
 		{[]string{"nks", "scale", "x", "pool", "5..2"}, "오토스케일 범위는"},
 		{[]string{"nks", "scale", "x", "pool", "1..251"}, "오토스케일 범위는"},
 		{[]string{"nks", "scale", "x", "pool", "1.."}, "오토스케일 범위는"},
+		{[]string{"pg", "db-add", "x", "app_rw", "Orders"}, "DB 이름은 영문 소문자로 시작하는"},
+		{[]string{"pg", "db-add", "x", "ap", "orders"}, "사용자 이름은 영문 소문자로 시작하는"},
+		{[]string{"pg", "db-rm", "x", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, "한 요청에 최대 10개다 (11개)"},
+		{[]string{"pg", "user-rm", "x", "1app"}, "사용자 이름은 영문 소문자로 시작하는"},
+		{[]string{"pg", "user-add", "x", "app_rw", "cidr=10.0.0.0/16"}, "usage: ncp pg user-add"},
+		{[]string{"pg", "user-add", "x", "app_rw", "cidr=10.0.0.1", "password=-"}, "cidr 는 접속 허용 CIDR 다"},
+		{[]string{"pg", "user-set", "x", "app_rw", "replication=yes"}, "replication 는 on 또는 off 다: 'yes'"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
 
 	t.Setenv("NCP_REGION", "USWN")
 	execute(t, nil, "nks", "list").wantErr(t, "NKS 미지원 리전 'USWN'")
+}
+
+// 비밀번호는 argv 로 받지 않고, 어떤 거부 문장에도 실리지 않는다. 전부 API 왕복 전에 끝난다.
+func TestPGPasswordNeverEchoed(t *testing.T) {
+	isolate(t)
+	withKeys(t)
+	for _, tc := range []struct {
+		args  []string
+		stdin string
+		want  string
+	}{
+		{[]string{"pg", "user-add", "x", "app_rw", "cidr=10.0.0.0/16", "password=Hunter2!pw"}, "", "비밀번호는 argv 로 받지 않는다"},
+		{[]string{"pg", "user-add", "x", "app_rw", "cidr=10.0.0.0/16", "Hunter2!pw"}, "", "4번째 인자는 cidr= password=- replication= 중 하나다"},
+		{[]string{"pg", "user-set", "x", "app_rw", "secret=Hunter2!pw"}, "", "3번째 인자는"},
+		{[]string{"pg", "user-set", "x", "app_rw", "password=-"}, "Hunter2pw\n", "비밀번호는 영문·숫자·특수문자를"},
+		{[]string{"pg", "user-set", "x", "app_rw", "password=-"}, "Hunter2!pw/\n", "비밀번호는 영문·숫자·특수문자를"},
+		{[]string{"pg", "user-set", "x", "app_rw", "password=-"}, "Hunter2! pw\n", "비밀번호는 영문·숫자·특수문자를"},
+		{[]string{"pg", "user-set", "x", "app_rw", "password=-"}, "H2!pw\n", "(길이 5)"},
+		{[]string{"pg", "user-set", "x", "app_rw", "password=-"}, "Hunter2!pw-and-more-xx\n", "(길이 22)"},
+		{[]string{"pg", "user-set", "x", "app_rw", "password=-"}, "Hunter2!app_rw\n", "비밀번호에 사용자 이름이 들어 있다"},
+	} {
+		r := execute(t, strings.NewReader(tc.stdin), tc.args...)
+		r.wantErr(t, tc.want)
+		pw := strings.TrimSuffix(tc.stdin, "\n")
+		if pw == "" {
+			pw = "Hunter2!pw"
+		}
+		if strings.Contains(r.err.Error(), pw) || strings.Contains(r.stdout+r.stderr, pw) {
+			t.Errorf("%v: 비밀번호가 출력에 남았다: %s", tc.args, r.err)
+		}
+	}
 }
 
 func truncate(s string, n int) string {
