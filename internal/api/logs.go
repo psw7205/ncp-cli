@@ -189,3 +189,89 @@ func CheckLogsInterval(iv string) error {
 	}
 	return nil
 }
+
+// LogsServerKind 는 수집 대상 목록 API 하나다. 같은 봉투·페이징을 쓰지만 목록 키와 원소 모양이
+// 상품마다 다르다. DB·Search Engine·Data Streaming 목록은 수집 상태 필드가 없는 리소스 목록이라
+// 넣지 않았다(PostgreSQL 은 실호출, 나머지는 문서 예시 기준).
+type LogsServerKind struct {
+	Name, Path, ListKey string
+}
+
+var logsServerKinds = []LogsServerKind{
+	{"server", "/vpc/servers", "vpcServerInfos"},
+	{"baremetal", "/vpc/servers/baremetal", "vpcServerInfos"},
+	{"nks", "/vpc/servers/kubernetes", "clusters"},
+}
+
+func LogsServerKindOf(name string) (LogsServerKind, error) {
+	names := make([]string, 0, len(logsServerKinds))
+	for _, k := range logsServerKinds {
+		if k.Name == name {
+			return k, nil
+		}
+		names = append(names, k.Name)
+	}
+	return LogsServerKind{}, fmt.Errorf("대상 종류는 %s 중 하나다: '%s'", strings.Join(names, "|"), name)
+}
+
+// pages 는 pageNo 1부터 빈 페이지 또는 누적 totalCount 까지 넘긴다. isPaged 는 "다음 페이지 있음"
+// 이 아니다 — 한 페이지에 다 들어온 PostgreSQL 목록도, 0건인 MySQL 목록도 true 다(실호출 확인).
+// 빈 목록은 [] 가 아니라 null 로 온다.
+func (s *Logs) pages(ctx context.Context, path, listKey string) ([]map[string]any, error) {
+	out := []map[string]any{}
+	for pageNo := 1; pageNo <= LogsMaxPages; pageNo++ {
+		r, err := s.callObj(ctx, "GET", fmt.Sprintf("%s?pageNo=%d&pageSize=%d", path, pageNo, LogsPageSize), nil)
+		if err != nil {
+			return nil, err
+		}
+		batch := Objs(r, listKey)
+		out = append(out, batch...)
+		if len(batch) == 0 || float64(len(out)) >= Num(r, "totalCount") {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (s *Logs) Servers(ctx context.Context, kind LogsServerKind) ([]map[string]any, error) {
+	return s.pages(ctx, kind.Path, kind.ListKey)
+}
+
+// WithoutConfigKey — 서버 목록의 collectingInfo.configKey 는 로그 수집 에이전트 Install Key 다.
+// 사람용 출력은 수집 상태만 보여주므로 --json 페이로드도 이 함수를 통과한 것만 쓴다.
+func WithoutConfigKey(servers []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(servers))
+	for _, sv := range servers {
+		info := Obj(sv, "collectingInfo")
+		if _, has := info["configKey"]; !has {
+			out = append(out, sv)
+			continue
+		}
+		safeInfo := make(map[string]any, len(info))
+		for k, v := range info {
+			if k != "configKey" {
+				safeInfo[k] = v
+			}
+		}
+		safe := make(map[string]any, len(sv))
+		for k, v := range sv {
+			safe[k] = v
+		}
+		safe["collectingInfo"] = safeInfo
+		out = append(out, safe)
+	}
+	return out
+}
+
+// Capacity 의 usagePercent 는 비율이 아니라 이미 % 다(실호출: 42M / 100.0G → 0.041).
+func (s *Logs) Capacity(ctx context.Context) (map[string]any, error) {
+	return s.callObj(ctx, "GET", "/capacity", nil)
+}
+
+func (s *Logs) ExportConfigs(ctx context.Context) ([]map[string]any, error) {
+	return s.pages(ctx, "/export/config", "exportConfigInfo")
+}
+
+func (s *Logs) ExportHistory(ctx context.Context) ([]map[string]any, error) {
+	return s.pages(ctx, "/export/history", "exporthistoryInfo")
+}

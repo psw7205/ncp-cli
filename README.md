@@ -76,8 +76,8 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 같은 호스트의 `ps` 출력에 남으므로 이 경로를 쓴다.
 
 `--json` 페이로드는 조회 계열은 언랩된 응답 그대로, 변이 계열은 식별 필드만 담은 객체다. 사람용
-출력이 감추는 값(엣지의 `tokenKey`, 시크릿의 암호화된 값, 서브 계정의 자동 생성 비밀번호)은
-`--json` 에도 실리지 않는다.
+출력이 감추는 값(엣지의 `tokenKey`, 시크릿의 암호화된 값, 서브 계정의 자동 생성 비밀번호,
+로그 수집 에이전트의 `configKey`)은 `--json` 에도 실리지 않는다.
 
 ## 커맨드 예시
 
@@ -114,7 +114,12 @@ printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-
 ./ncp nks scale prod pool-1 2..5                # 노드풀 오토스케일 범위 (숫자 하나면 오토스케일을 끄고 고정)
 ./ncp billing products 202608 202609            # 서비스별 청구 비용 (최대 3개월)
 ./ncp insight query 'server(vpc)' avg_cpu_used_rto instanceNo=12345678 from=6h
+./ncp insight rules                             # Event Rule — system 상품 전체 (상품을 주면 그 상품만, 상세는 insight rule)
+./ncp insight event 9f3c2a7e 1234567890         # 이벤트 상세 (eventId ruleId) — 두 id 는 insight events 출력에 있다
+./ncp insight maintenance                       # 지금부터 30일 안에 끝나는 유지 보수 일정
 ./ncp logs search q=error type=cdb_postgresql limit=50
+./ncp logs servers nks                          # 로그 수집 대상과 수집 설정 상태 (server|baremetal|nks)
+./ncp logs capacity                             # 요금제·보관 기간·저장 용량 사용량
 ```
 
 전체 목록은 `./ncp`.

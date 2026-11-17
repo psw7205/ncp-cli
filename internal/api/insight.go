@@ -218,6 +218,110 @@ func (s *Insight) Events(ctx context.Context, start, end time.Time) ([]map[strin
 	}
 }
 
+type insightEventByID struct {
+	EventID string `json:"eventId"`
+	RuleID  string `json:"ruleId"`
+}
+
+// EventByID — 없는 eventId·ruleId 도 200 + [] 다. 데이터타입 문서는 startTime·endTime 을 Required 로
+// 적었지만 요청 예시는 두 id 만 보내고 서버도 그것을 받는다.
+func (s *Insight) EventByID(ctx context.Context, eventID, ruleID string) ([]map[string]any, error) {
+	if eventID == "" || ruleID == "" {
+		return nil, errors.New("eventId 와 ruleId 가 필요하다 — 'ncp insight events' 로 확인")
+	}
+	v, err := s.call(ctx, "POST", "/event/searchById", insightEventByID{EventID: eventID, RuleID: ruleID})
+	if err != nil {
+		return nil, err
+	}
+	events := AsObjs(v)
+	if len(events) == 0 {
+		return nil, fmt.Errorf("이벤트 '%s' (rule %s) 없음 — 'ncp insight events' 로 확인", eventID, ruleID)
+	}
+	return events, nil
+}
+
+type insightRuleGroupQuery struct {
+	ProdKey  string `json:"prodKey"`
+	PageSize int    `json:"pageSize"`
+	PageNum  int    `json:"pageNum"`
+}
+
+// RuleGroups — 없는 prodKey 도 에러가 아니라 빈 목록이다. 호출 전에 ResolveProduct 를 거친다.
+// pageNum 은 1부터, totalPages 까지 넘긴다.
+func (s *Insight) RuleGroups(ctx context.Context, prodKey string) ([]map[string]any, error) {
+	out := []map[string]any{}
+	for pageNum := 1; ; pageNum++ {
+		page, err := s.callObj(ctx, "POST", "/rule/group/ruleGrp/query", insightRuleGroupQuery{ProdKey: prodKey, PageSize: 100, PageNum: pageNum})
+		if err != nil {
+			return nil, err
+		}
+		batch := Objs(page, "ruleGroups")
+		out = append(out, batch...)
+		if len(batch) == 0 || float64(pageNum) >= Num(page, "totalPages") {
+			return out, nil
+		}
+	}
+}
+
+func (s *Insight) RuleGroup(ctx context.Context, prodKey, id string) (map[string]any, error) {
+	if id == "" {
+		return nil, errors.New("Event Rule id 가 필요하다 — 'ncp insight rules' 로 확인")
+	}
+	d, err := s.callObj(ctx, "GET", "/rule/group/ruleGrp/query/"+encodeURIComponent(prodKey)+"/"+encodeURIComponent(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	g := Obj(d, "ruleGroup")
+	if g == nil {
+		return nil, fmt.Errorf("응답에 ruleGroup 이 없다: %s", truncate(AsStr(d), 200))
+	}
+	return g, nil
+}
+
+// MonitorGroups — RuleGroups 와 같이 없는 prodKey 가 빈 배열이다.
+func (s *Insight) MonitorGroups(ctx context.Context, prodKey string) ([]map[string]any, error) {
+	v, err := s.call(ctx, "GET", "/rule/group/monitor/"+encodeURIComponent(prodKey), nil)
+	if err != nil {
+		return nil, err
+	}
+	return AsObjs(v), nil
+}
+
+func (s *Insight) MonitorGroup(ctx context.Context, prodKey, id string) (map[string]any, error) {
+	if id == "" {
+		return nil, errors.New("감시 대상 그룹 id 가 필요하다 — 'ncp insight monitor-groups' 로 확인")
+	}
+	return s.callObj(ctx, "GET", "/rule/group/monitor/"+encodeURIComponent(prodKey)+"/"+encodeURIComponent(id), nil)
+}
+
+// Recipients 는 통보 대상자(personalNotification true)와 통보 그룹이 섞인 배열이다.
+func (s *Insight) Recipients(ctx context.Context) ([]map[string]any, error) {
+	v, err := s.call(ctx, "GET", "/rule/notify/groups", nil)
+	if err != nil {
+		return nil, err
+	}
+	return AsObjs(v), nil
+}
+
+// Maintenances — from·to 는 **ms** 다. 초를 보내면 에러 없이 빈 목록이다(ms 로 읽혀 몇 분짜리
+// 구간이 된다). 구간이 31일 이상이면 서버가 400 을 준다. timeType 은 구간을 시작·종료 중 어느
+// 시각에 거는지다.
+func (s *Insight) Maintenances(ctx context.Context, start, end time.Time, timeType string) ([]map[string]any, error) {
+	out := []map[string]any{}
+	for pageNum := 1; ; pageNum++ {
+		q := fmt.Sprintf("pageNum=%d&pageSize=100&from=%d&to=%d&timeType=%s", pageNum, start.UnixMilli(), end.UnixMilli(), encodeURIComponent(timeType))
+		page, err := s.callObj(ctx, "GET", "/planned-maintenances?"+q, nil)
+		if err != nil {
+			return nil, err
+		}
+		batch := Objs(page, "data")
+		out = append(out, batch...)
+		if len(batch) == 0 || float64(pageNum) >= Num(page, "pageNumTotal") {
+			return out, nil
+		}
+	}
+}
+
 // insightIntervals 는 가이드(cloudinsight-spec §데이터 집계 주기별 권장 조회 기간)의 표다. 보관 기간을
 // 넘긴 구간은 빈 배열로 오므로, 자동 선택은 기간과 보관 기간을 둘 다 만족하는 가장 촘촘한 주기를
 // 고르고 명시값은 거부한다.

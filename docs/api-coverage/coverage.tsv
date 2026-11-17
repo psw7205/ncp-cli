@@ -4,9 +4,9 @@ analytics-cloudloganalytics-changeserverlogsetting-vpc-server	logs	not-implement
 analytics-cloudloganalytics-deleteexportconfig	logs	not-implemented		
 analytics-cloudloganalytics-exportlogs	logs	not-implemented		
 analytics-cloudloganalytics-getbucketlist	logs	not-implemented		
-analytics-cloudloganalytics-getcapacity	logs	not-implemented		
-analytics-cloudloganalytics-getexportconfigs	logs	not-implemented		
-analytics-cloudloganalytics-getexporthistory	logs	not-implemented		
+analytics-cloudloganalytics-getcapacity	logs	implemented	logs capacity	usagePercent 는 비율이 아니라 이미 % 다(실호출 확인)
+analytics-cloudloganalytics-getexportconfigs	logs	implemented	logs export-configs	표는 startymdt, 예시는 startYmdt — 예시를 따른다. 실계정 0건이라 원소 모양 미확인
+analytics-cloudloganalytics-getexporthistory	logs	implemented	logs export-history	표는 bucketname·successLogTypes(String), 예시는 bucketName·배열 — 예시를 따른다. 실계정 0건이라 원소 모양 미확인
 analytics-cloudloganalytics-getlogstatus-classic-server	logs	not-implemented		
 analytics-cloudloganalytics-getlogstatus-period	logs	out-of-scope		버킷 라벨이 MM-dd 뿐이라 1h 버킷이 같은 라벨로 겹친다 — logs count 가 searchlogs 의 chartData(ms 타임스탬프)로 대신한다
 analytics-cloudloganalytics-getlogstatus-recent	logs	implemented	logs summary	
@@ -17,15 +17,15 @@ analytics-cloudloganalytics-getserverlist-classic-baremetal	logs	not-implemented
 analytics-cloudloganalytics-getserverlist-classic-mssql	logs	not-implemented		
 analytics-cloudloganalytics-getserverlist-classic-mysql	logs	not-implemented		
 analytics-cloudloganalytics-getserverlist-classic-server	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-baremetal	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-cdss	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-mongodb	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-mssql	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-mysql	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-nks	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-postgresql	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-server	logs	not-implemented		
-analytics-cloudloganalytics-getserverlist-vpc-ses	logs	not-implemented		
+analytics-cloudloganalytics-getserverlist-vpc-baremetal	logs	implemented	logs servers	logs servers baremetal — server 와 같은 vpcServerInfos 모양(문서 기준, 실계정 0건). 빈 목록은 null
+analytics-cloudloganalytics-getserverlist-vpc-cdss	logs	out-of-scope		문서 응답 예시에 수집 상태 필드가 없는 리소스 목록이다(실계정 0건이라 실물 원소 미확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
+analytics-cloudloganalytics-getserverlist-vpc-mongodb	logs	out-of-scope		문서 응답 예시에 수집 상태 필드가 없는 리소스 목록이다(실계정 0건이라 실물 원소 미확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
+analytics-cloudloganalytics-getserverlist-vpc-mssql	logs	out-of-scope		문서 응답 예시에 수집 상태 필드가 없는 리소스 목록이다(실계정 0건이라 실물 원소 미확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
+analytics-cloudloganalytics-getserverlist-vpc-mysql	logs	out-of-scope		문서 응답 예시에 수집 상태 필드가 없는 리소스 목록이다(실계정 0건이라 실물 원소 미확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
+analytics-cloudloganalytics-getserverlist-vpc-nks	logs	implemented	logs servers	logs servers nks — 수집 여부는 requestParam.logEnable
+analytics-cloudloganalytics-getserverlist-vpc-postgresql	logs	out-of-scope		수집 상태 필드가 없는 DB 서버 목록이다(실호출로 원소 확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
+analytics-cloudloganalytics-getserverlist-vpc-server	logs	implemented	logs servers	collectingInfo.configKey(에이전트 Install Key)는 --json 에서 뺀다. isPaged 는 다음 페이지 유무가 아니라 totalCount 로 멈춘다. 상태 문자열이 문서(미설정·설정완료)와 실물(Off·No collection)에서 다르다 — isCollecting 으로 판정
+analytics-cloudloganalytics-getserverlist-vpc-ses	logs	out-of-scope		문서 응답 예시에 수집 상태 필드가 없는 리소스 목록이다(실계정 0건이라 실물 원소 미확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
 analytics-cloudloganalytics-searchlogs	logs	implemented	logs search, logs count	시각은 ms 문자열이어야 한다 — 초로 보내면 에러 없이 0건(실호출 확인). logs count 는 chartData 를 쓴다
 analytics-cloudloganalytics-setexportconfig	logs	not-implemented		
 compute-vserver-acg-addaccesscontrolgroupinboundrule	acg	implemented	acg rule-add	
@@ -147,7 +147,7 @@ management-cloudinsight-deleterulegroup	insight	not-implemented
 management-cloudinsight-deleterulegroupbyprodkeyandid	insight	not-implemented		
 management-cloudinsight-getallcustomresource	insight	not-implemented		
 management-cloudinsight-getallfileplugin	insight	not-implemented		
-management-cloudinsight-getallmonitorgrp	insight	not-implemented		
+management-cloudinsight-getallmonitorgrp	insight	implemented	insight monitor-groups	없는 prodKey 도 200 + [] — system 상품 목록으로 먼저 해석한다(custom schema 상품은 닿지 않는다). 원소 모양은 문서 예시 기준
 management-cloudinsight-getallportplugin	insight	not-implemented		
 management-cloudinsight-getallprocessplugin	insight	not-implemented		
 management-cloudinsight-getcustomresource	insight	not-implemented		
@@ -160,16 +160,16 @@ management-cloudinsight-getintegration	insight	not-implemented
 management-cloudinsight-getintegrationlist	insight	not-implemented		
 management-cloudinsight-getmetricsgroup	insight	not-implemented		
 management-cloudinsight-getmetricsgrouplist	insight	not-implemented		
-management-cloudinsight-getmonitorgrp	insight	not-implemented		
-management-cloudinsight-getnotificationrecipientlist	insight	not-implemented		
+management-cloudinsight-getmonitorgrp	insight	implemented	insight monitor-group	없는 id 는 400 `monitor group Id <id> not found`(실호출 확인)
+management-cloudinsight-getnotificationrecipientlist	insight	implemented	insight recipients	대상자는 이름·번호만 오고 연락처는 없다(실호출 확인). 사람 출력은 이름만 쓴다
 management-cloudinsight-getpmdetailbyid	insight	not-implemented		
-management-cloudinsight-getpmlist	insight	not-implemented		
+management-cloudinsight-getpmlist	insight	partial	insight maintenance	시간 범위 조회만 쓴다(timeType=endTime), 리소스 아이디 조회는 없다. 시각은 ms — 초는 에러 없이 0건. 31일 이상 구간은 400(정확히 31일도, 실호출 확인)
 management-cloudinsight-getportplugin	insight	not-implemented		
 management-cloudinsight-getprocessplugin	insight	not-implemented		
-management-cloudinsight-getrulegroup	insight	not-implemented		
+management-cloudinsight-getrulegroup	insight	implemented	insight rule	없는 id 는 400 `<id> not exist`(실호출 확인). 원소 모양은 문서 예시 기준
 management-cloudinsight-getrulegroupbymetricgroupids	insight	not-implemented		
 management-cloudinsight-getrulegroupbymonitorgroupids	insight	not-implemented		
-management-cloudinsight-getrulegrouplist	insight	not-implemented		
+management-cloudinsight-getrulegrouplist	insight	implemented	insight rules	없는 prodKey 도 200 + 빈 목록 — system 상품 목록(getsystemschemakeylist)으로 먼저 해석하고, 상품을 빼면 system 상품 전체를 훑는다. custom schema 상품의 규칙은 닿지 않는다. pageNum 1-base, totalPages 까지. 실계정에 규칙이 없어 원소 모양은 문서 예시 기준
 management-cloudinsight-getschema	insight	implemented	insight metrics, insight query	prodName 만으로는 400 — cw_key 를 함께 보낸다(실호출 확인)
 management-cloudinsight-getserverstop	insight	implemented	insight top	query 는 avg_cpu_used_rto·mem_usert·avg_fs_usert 를 cpu·mem·fs 별칭으로만 연다
 management-cloudinsight-getsystemschemakeylist	insight	implemented	insight products	
@@ -181,7 +181,7 @@ management-cloudinsight-removeportplugin	insight	not-implemented
 management-cloudinsight-removeprocessplugin	insight	not-implemented		
 management-cloudinsight-removeresourcefromrules	insight	not-implemented		
 management-cloudinsight-searchevent	insight	implemented	insight events	pageNum 1-base, totalRecords 까지
-management-cloudinsight-searcheventbyid	insight	not-implemented		
+management-cloudinsight-searcheventbyid	insight	implemented	insight event	없는 id 도 200 + [] — 없음 에러로 바꾼다. 데이터타입은 startTime·endTime 을 Required 로 적었지만 없이도 받는다(실물 이벤트로는 미확인)
 management-cloudinsight-searcheventcountconsole	insight	not-implemented		
 management-cloudinsight-searchmetriclist	insight	not-implemented		
 management-cloudinsight-senddata	insight	not-implemented		

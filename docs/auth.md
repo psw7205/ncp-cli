@@ -81,8 +81,8 @@ URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.g
 | Sub Account | `https://subaccount.apigw.ntruss.com` | 응답이 래퍼 없는 REST — 실패는 `{ errorCode, message }`, 변이는 `{ success, ... }`. External Access 는 별도 host (`externalaccess.apigw.ntruss.com`) |
 | NKS (Kubernetes Service) | `https://nks.apigw.ntruss.com` | 리전이 host 가 아니라 **URI path 에 박힌다** — KR `/vnks/v2`, 싱가포르 `/vnks/sgn-v2`, 일본 `/vnks/jpn-v2`. 응답은 래퍼 없는 REST |
 | Billing (Cost and Usage) | `https://billingapi.apigw.ntruss.com` | base path `/billing/v1` 은 pathWithQuery 에 붙인다. 청구 월·사용일은 KST 기준 |
-| Cloud Insight | `https://cw.apigw.ntruss.com` | base path `/cw_fea/real/cw/api`. 틀린 metric·dimension·보관 기간 밖 조회가 에러가 아니라 200 + `[]` 다 |
-| Cloud Log Analytics | `https://cloudloganalytics.apigw.ntruss.com` | 리전이 URI 에 박힌다 — `/api/{kr,sgn,jpn,uswn,den}-v1`. 시각은 **ms** 다 — 초로 보내면 에러 없이 0건이다. 서비스를 쓰지 않는 리전은 봉투 없이 201 + 빈 본문이다 |
+| Cloud Insight | `https://cw.apigw.ntruss.com` | base path `/cw_fea/real/cw/api`. 틀린 metric·dimension·보관 기간 밖 조회가 에러가 아니라 200 + `[]` 다. Event Rule·감시 대상 그룹 목록은 없는 `prodKey` 도, 이벤트 상세는 없는 id 도 200 + 빈 목록이다. 유지 보수 일정은 시각이 **ms** 이고(초는 에러 없이 0건) 구간 31일 이상은 400 이다 |
+| Cloud Log Analytics | `https://cloudloganalytics.apigw.ntruss.com` | 리전이 URI 에 박힌다 — `/api/{kr,sgn,jpn,uswn,den}-v1`. 시각은 **ms** 다 — 초로 보내면 에러 없이 0건이다. 서비스를 쓰지 않는 리전은 봉투 없이 201 + 빈 본문이다. 수집 대상 서버 목록의 `collectingInfo.configKey` 는 에이전트 Install Key 라 `--json` 에서 뺀다 |
 | Secret Manager (KR · KMS 격리 키) | `https://ocapi-kr.ncloud.com/secretmanager` | 기본값. **host 에 path 가 붙는다** — §함정 4 |
 | Secret Manager (KR · KMS 전역 키) | `https://secretmanager.apigw.ntruss.com` | 레거시. 신규 시크릿은 전역 키를 선택할 수 없다 |
 | Secret Manager (JPN) | `https://ocapi-jp.ncloud.com/secretmanager` | 격리 키만 지원 |
@@ -124,6 +124,9 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Billing | `pageNo=1` (`pageSize=1000`, 0 은 906) | 빈 페이지 또는 누적 `>= totalRows` |
 | Cloud Insight 이벤트 | 바디 `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 누적 `>= totalRecords` |
 | Cloud Log Analytics 검색 | 바디 `pageNo=1` (`pageSize` 1~100, 총 1만 건 상한) | `isPaged == false` 또는 빈 페이지 |
+| Cloud Log Analytics 수집 대상·내보내기 목록 | `pageNo=1` (`pageSize=100`) | 빈 페이지 또는 누적 `>= totalCount`. 여기서 `isPaged` 는 다음 페이지 유무가 아니다 — 한 페이지짜리·0건 목록도 `true` 다. 빈 목록은 `null` 이다 |
+| Cloud Insight Event Rule 목록 | 바디 `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 `pageNum >= totalPages` |
+| Cloud Insight 유지 보수 일정 | `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 `pageNum >= pageNumTotal` |
 | NKS addon 목록 | `page=1` (`size=50`). `page=0` 은 에러 없이 1 로 바뀐다 | 빈 페이지 또는 누적 `>= totalCount` |
 | Server 목록 (서버 · ACG · NIC · 로그인 키) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버·로그인 키는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
 | PostgreSQL 서버 로그 | 페이징하지 않는다 — `pageNo` 없이 부르면 전량이 온다. 주면 **0-base** (`pageNo=1` 은 둘째 페이지) | - |

@@ -145,3 +145,66 @@ func TestLogsEmptyBodyIsRegionError(t *testing.T) {
 	_, err := h.logs("SGN").TotalCount(t.Context())
 	wantErr(t, err, "리전 SGN 에서 빈 응답을 줬다 (HTTP 201)")
 }
+
+// isPaged 는 "다음 페이지 있음" 이 아니다 — 한 페이지에 다 온 목록도 true 다. totalCount 로 멈춘다.
+// 빈 목록은 null 로 온다.
+func TestLogsServersStopAtTotalCountAndNullIsEmpty(t *testing.T) {
+	sv := map[string]any{"serverName": "app-1"}
+	h := newHarness(t,
+		logsOK(map[string]any{"totalCount": 2, "isPaged": true, "vpcServerInfos": []any{sv, sv}}),
+		logsOK(map[string]any{"totalCount": 0, "isPaged": true, "clusters": nil}),
+	)
+
+	server, err := LogsServerKindOf("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	servers, err := h.logs("KR").Servers(t.Context(), server)
+	if err != nil || len(servers) != 2 {
+		t.Fatalf("servers=%v err=%v", servers, err)
+	}
+	nks, _ := LogsServerKindOf("nks")
+	clusters, err := h.logs("KR").Servers(t.Context(), nks)
+	if err != nil || clusters == nil || len(clusters) != 0 {
+		t.Fatalf("clusters=%#v err=%v", clusters, err)
+	}
+	h.wantTails("GET /api/kr-v1/vpc/servers?pageNo=1&pageSize=100", "GET /api/kr-v1/vpc/servers/kubernetes?pageNo=1&pageSize=100")
+
+	_, err = LogsServerKindOf("mysql")
+	wantErr(t, err, "server|baremetal|nks 중 하나다: 'mysql'")
+}
+
+// configKey 는 로그 수집 에이전트 Install Key 다. --json 페이로드에서 빠지고 나머지는 남아야 한다.
+func TestWithoutConfigKey(t *testing.T) {
+	in := []map[string]any{
+		{"serverName": "app-1", "collectingInfo": map[string]any{"configKey": "install-key", "isCollecting": true}},
+		{"name": "cluster-1"},
+	}
+
+	out := WithoutConfigKey(in)
+	if _, has := Obj(out[0], "collectingInfo")["configKey"]; has {
+		t.Errorf("configKey 가 남았다: %v", out[0])
+	}
+	if !Bool(out[0], "collectingInfo", "isCollecting") || Str(out[0], "serverName") != "app-1" || Str(out[1], "name") != "cluster-1" {
+		t.Errorf("다른 필드가 사라졌다: %v", out)
+	}
+	if Str(in[0], "collectingInfo", "configKey") != "install-key" {
+		t.Error("입력을 바꿨다")
+	}
+}
+
+func TestLogsExportPaths(t *testing.T) {
+	h := newHarness(t,
+		logsOK(map[string]any{"totalCount": 1, "exportConfigInfo": []any{map[string]any{"exportBucket": "b"}}}),
+		logsOK(map[string]any{"totalCount": 0, "exporthistoryInfo": []any{}}),
+	)
+
+	svc := h.logs("KR")
+	if c, err := svc.ExportConfigs(t.Context()); err != nil || len(c) != 1 {
+		t.Fatalf("configs=%v err=%v", c, err)
+	}
+	if hist, err := svc.ExportHistory(t.Context()); err != nil || len(hist) != 0 {
+		t.Fatalf("history=%v err=%v", hist, err)
+	}
+	h.wantTails("GET /api/kr-v1/export/config?pageNo=1&pageSize=100", "GET /api/kr-v1/export/history?pageNo=1&pageSize=100")
+}

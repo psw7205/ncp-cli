@@ -1454,15 +1454,105 @@ func TestRenderInsightTopAndEvents(t *testing.T) {
 		"w1 instanceNo=1 cpu=5.70% mem=35.50% fs=57.70%")
 
 	ev := `{"startTime":1791244800000,%s"eventLevel":"WARNING","prodName":"Server(VPC)","resourceName":"w1",
-		"metric":"avg_cpu_used_rto","detectValue":"91.0","operatorSymbol":">=","criteria":"90","ruleName":"cpu-high"}`
+		"metric":"avg_cpu_used_rto","detectValue":"91.0","operatorSymbol":">=","criteria":"90","ruleName":"cpu-high",
+		"eventId":"ev1","ruleId":"77"}`
 	events := []map[string]any{obj(t, fmt.Sprintf(ev, `"endTime":1791245100000,`)), obj(t, fmt.Sprintf(ev, `"endTime":null,`))}
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	wantLines(t, render(func(w *bytes.Buffer) { renderInsightEvents(w, events, start, start) }),
-		"2026-10-06T00:00:00Z [WARNING] Server(VPC) w1 avg_cpu_used_rto 91.0 >= 90 rule=cpu-high",
-		"2026-10-06T00:00:00Z [WARNING] Server(VPC) w1 avg_cpu_used_rto 91.0 >= 90 rule=cpu-high (진행 중)",
+		"2026-10-06T00:00:00Z [WARNING] Server(VPC) w1 avg_cpu_used_rto 91.0 >= 90 rule=cpu-high eventId=ev1 ruleId=77",
+		"2026-10-06T00:00:00Z [WARNING] Server(VPC) w1 avg_cpu_used_rto 91.0 >= 90 rule=cpu-high eventId=ev1 ruleId=77 (진행 중)",
 	)
 	wantLines(t, render(func(w *bytes.Buffer) { renderInsightEvents(w, nil, start, start.Add(time.Hour)) }),
 		"(2026-10-01T00:00:00Z .. 2026-10-01T01:00:00Z 이벤트 없음)")
+}
+
+func TestRenderInsightEventDetail(t *testing.T) {
+	e := obj(t, `{"eventId":"ev1","eventLevel":"INFO","eventCause":"RULE_EVENT","ruleName":"cpu-high","ruleId":77,
+		"prodKey":"460438474722512896","metric":"avg_cpu_used_rto","detectValue":"91.0","operator":"GE","criteria":"90",
+		"calc":"AVG","interval":"1","startTime":1791244800000,"endTime":null,"dimensions":{"instanceNo":"1","type":"svr"},
+		"zoneCode":"KR-1","notificationGroups":"ops","inMaintenance":false,"describe":"cpu"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightEvent(w, []map[string]any{e}) }),
+		"event     ev1 [INFO] RULE_EVENT",
+		"rule      cpu-high ruleId=77 cw_key=460438474722512896",
+		"detect    avg_cpu_used_rto 91.0 GE 90 AVG/1",
+		"time      2026-10-06T00:00:00Z .. (진행 중)",
+		`dims      {"instanceNo":"1","type":"svr"}`,
+		"zone      KR-1",
+		"notify    ops",
+		"maint     N",
+		"describe  cpu",
+	)
+}
+
+// 문서 응답 예시의 모양이다 — 실계정에 Event Rule 이 없어 실물로 확인하지 못했다.
+func TestRenderInsightRules(t *testing.T) {
+	g := obj(t, `{"groupName":"cpu-high","id":"77","productName":"Server(VPC)","prodKey":"460438474722512896",
+		"groupDesc":"","createTime":1791244800000,"updateTime":1791244800000,
+		"monitorGroups":[{"groupName":"web","id":"88","monitorGroupItemList":[{"resourceId":"1"},{"resourceId":"2"}]}],
+		"metricsGroups":[{"metrics":[{"metric":"avg_cpu_used_rto","calculation":"AVG","condition":"GT","threshold":"90",
+		"duration":5,"eventLevel":"WARNING","dimensions":[{"dim":"type","val":"svr"}]}]}],
+		"recipientNotifications":[{"groupName":"ops","notifyTypes":["SMS","EMAIL"]}],
+		"suspendRuleItems":[{"resourceId":"1"}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightRules(w, []map[string]any{g}) }),
+		"cpu-high id=77 product=Server(VPC) cw_key=460438474722512896 targets=web metrics=1")
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightRules(w, nil) }), "(Event Rule 없음)")
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightRule(w, g) }),
+		"name      cpu-high",
+		"id        77",
+		"product   Server(VPC) cw_key=460438474722512896",
+		"desc      -",
+		"updated   2026-10-06T00:00:00.000Z (created 2026-10-06T00:00:00.000Z)",
+		"target    web id=88 items=2",
+		"metric    avg_cpu_used_rto AVG GT 90 duration=5 [WARNING] type=svr",
+		"notify    ops [SMS,EMAIL]",
+		"suspended 1",
+	)
+}
+
+func TestRenderInsightMonitorGroupsAndRecipients(t *testing.T) {
+	g := obj(t, `{"groupName":"web","id":"88","prodName":"Server(VPC)","prodKey":"460438474722512896","type":"NORMAL",
+		"groupDesc":"web servers","monitorGroupItemList":[{"resourceId":"1","resourceName":"w1"}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightMonitorGroups(w, []map[string]any{g}) }),
+		"web id=88 product=Server(VPC) cw_key=460438474722512896 type=NORMAL items=1")
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightMonitorGroup(w, g) }),
+		"name     web",
+		"id       88",
+		"product  Server(VPC) cw_key=460438474722512896",
+		"type     NORMAL",
+		"desc     web servers",
+		"item     w1 resourceId=1",
+	)
+
+	// 사람용 출력은 대상자 이름만 쓴다 — managerNo 는 --json 에만 있다
+	rs := []map[string]any{
+		obj(t, `{"managerName":"alice","managerNo":1,"personalNotification":true}`),
+		obj(t, `{"groupName":"ops","groupNum":8168,"personalNotification":false}`),
+	}
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightRecipients(w, rs) }),
+		"person  alice",
+		"group   ops groupNum=8168",
+	)
+}
+
+// 서버는 31일 이상 구간을 400 으로 거부한다. 기본 구간이 그 안에 들어야 한다.
+func TestMaintenanceWindow(t *testing.T) {
+	now := time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
+	start, end, err := maintenanceWindow("", "", now)
+	if err != nil || !start.Equal(now) || end.Sub(start) != 30*api.Day {
+		t.Errorf("default: %v .. %v, %v", start, end, err)
+	}
+	start, end, err = maintenanceWindow("7d", "", now)
+	if err != nil || !start.Equal(now.Add(-7*api.Day)) || !end.Equal(now.Add(23*api.Day)) {
+		t.Errorf("7d: %v .. %v, %v", start, end, err)
+	}
+	if _, _, err := maintenanceWindow("", "24h", now); err == nil || !strings.Contains(err.Error(), "보다 늦다") {
+		t.Errorf("to before from: %v", err)
+	}
+
+	p := obj(t, `{"id":"pm1","title":"patch","startTime":1791244800000,"endTime":1791248400000,
+		"dimensions":{"460438474722512896":[{"instanceNo":"1"},{"instanceNo":"2"}]}}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderInsightMaintenances(w, []map[string]any{p}, now, now) }),
+		"2026-10-06T00:00:00Z .. 2026-10-06T01:00:00Z patch id=pm1 resources=2")
 }
 
 func TestParseLogsOptions(t *testing.T) {
@@ -1511,4 +1601,43 @@ func TestRenderLogsSummaryAndCount(t *testing.T) {
 		"a .. b (1h) total=48",
 		"2026-10-06T11:30:00Z  20",
 	)
+}
+
+func TestRenderLogsServers(t *testing.T) {
+	server, _ := api.LogsServerKindOf("server")
+	svs := []map[string]any{
+		obj(t, `{"serverName":"app-1","instanceNo":1,"instanceStatusCode":"RUN","collectingInfo":{"isCollecting":true,
+			"settingStatus":"설정완료","logTypeList":"SYSLOG,security_log"}}`),
+		obj(t, `{"serverName":"app-2","instanceNo":2,"instanceStatusCode":"NSTOP","collectingInfo":{"isCollecting":false,
+			"settingStatus":"Off","logTypeList":null}}`),
+	}
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsServers(w, server, svs) }),
+		"app-1 instanceNo=1 RUN collecting=Y types=SYSLOG,security_log",
+		"app-2 instanceNo=2 NSTOP collecting=N types=-",
+	)
+
+	nks, _ := api.LogsServerKindOf("nks")
+	c := obj(t, `{"name":"cluster-1","k8sVersion":"1.33.4","vpcNm":"vpc-1","subnetNm":"node","requestParam":{"logEnable":"N"}}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsServers(w, nks, []map[string]any{c}) }),
+		"cluster-1 k8s=1.33.4 vpc=vpc-1 subnet=node logEnable=N")
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsServers(w, nks, nil) }), "(nks 수집 대상 없음)")
+}
+
+func TestRenderLogsCapacityAndExport(t *testing.T) {
+	d := obj(t, `{"prodNm":"Standard","saveTerm":"1m","dataSize":"100.0G","usageSize":"42M","remainSize":"102358.0M","usagePercent":0.041015625}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsCapacity(w, d) }),
+		"plan     Standard (retention 1m)",
+		"usage    42M / 100.0G (0.04%)",
+		"remain   102358.0M",
+	)
+
+	// 문서 응답 예시의 키다 — 표(startymdt·bucketname)와 다르고, 실계정에 설정·이력이 없어 실물로 확인하지 못했다.
+	cfg := obj(t, `{"startYmdt":"2025-08-01 18:58:07","exportStatus":1,"exportBucket":"logs","logTypes":"SYSLOG","obsPathType":"3"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsExportConfigs(w, []map[string]any{cfg}) }),
+		"2025-08-01 18:58:07 bucket=logs status=1 pathType=3 types=SYSLOG")
+	h := obj(t, `{"jobId":"j1","start_ymdt":"2025-09-09 02:00:18","export_types":"Auto","bucketName":"logs",
+		"folderName":"CLA/AutoExport/2025/09/08/","status":"Complete","allLogFilesNo":51,"errorLogFilesNo":0}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsExportHistory(w, []map[string]any{h}) }),
+		"2025-09-09 02:00:18 [Complete] Auto logs/CLA/AutoExport/2025/09/08/ files=51 errors=0 jobId=j1")
+	wantLines(t, render(func(w *bytes.Buffer) { renderLogsExportHistory(w, nil) }), "(내보내기 이력 없음)")
 }

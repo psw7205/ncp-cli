@@ -204,3 +204,67 @@ func TestInsightCodeMsgBeatsHTTPStatus(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// 없는 eventId·ruleId 는 200 + [] 다. 빈 목록이 아니라 '없음' 에러여야 한다.
+func TestInsightEventByID(t *testing.T) {
+	h := newHarness(t, ok([]any{map[string]any{"eventId": "ev1", "ruleId": 123}}), ok([]any{}))
+
+	events, err := h.insight().EventByID(t.Context(), "ev1", "123")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%v err=%v", events, err)
+	}
+	h.wantBody(0, `{"eventId":"ev1","ruleId":"123"}`)
+
+	_, err = h.insight().EventByID(t.Context(), "nope", "123")
+	wantErr(t, err, "이벤트 'nope' (rule 123) 없음")
+	h.wantTails("POST /cw_fea/real/cw/api/event/searchById", "POST /cw_fea/real/cw/api/event/searchById")
+}
+
+func TestInsightRuleGroupsPagesUntilTotalPages(t *testing.T) {
+	g := map[string]any{"groupName": "cpu-high"}
+	h := newHarness(t,
+		ok(map[string]any{"ruleGroups": []any{g}, "totalPages": 2}),
+		ok(map[string]any{"ruleGroups": []any{g}, "totalPages": 2}),
+	)
+
+	groups, err := h.insight().RuleGroups(t.Context(), "460438474722512896")
+	if err != nil || len(groups) != 2 {
+		t.Fatalf("groups=%v err=%v", groups, err)
+	}
+	h.wantBody(0, `{"prodKey":"460438474722512896","pageSize":100,"pageNum":1}`)
+	h.wantBody(1, `{"prodKey":"460438474722512896","pageSize":100,"pageNum":2}`)
+}
+
+func TestInsightDetailPaths(t *testing.T) {
+	h := newHarness(t, ok(map[string]any{"ruleGroup": map[string]any{"id": "77"}}), ok(map[string]any{"id": "88"}))
+
+	svc := h.insight()
+	if g, err := svc.RuleGroup(t.Context(), "460438474722512896", "77"); err != nil || Str(g, "id") != "77" {
+		t.Fatalf("rule=%v err=%v", g, err)
+	}
+	if g, err := svc.MonitorGroup(t.Context(), "460438474722512896", "88"); err != nil || Str(g, "id") != "88" {
+		t.Fatalf("monitor=%v err=%v", g, err)
+	}
+	h.wantTails(
+		"GET /cw_fea/real/cw/api/rule/group/ruleGrp/query/460438474722512896/77",
+		"GET /cw_fea/real/cw/api/rule/group/monitor/460438474722512896/88",
+	)
+}
+
+// 초로 보내면 에러 없이 빈 목록이다(ms 로 읽혀 몇 분짜리 구간이 된다). ms 를 고정한다.
+func TestInsightMaintenancesSendsMilliseconds(t *testing.T) {
+	h := newHarness(t,
+		ok(map[string]any{"data": []any{map[string]any{"id": "a"}}, "pageNumTotal": 2}),
+		ok(map[string]any{"data": []any{map[string]any{"id": "b"}}, "pageNumTotal": 2}),
+	)
+
+	start := time.UnixMilli(1791350000000)
+	pms, err := h.insight().Maintenances(t.Context(), start, start.Add(Day), "endTime")
+	if err != nil || len(pms) != 2 {
+		t.Fatalf("pms=%v err=%v", pms, err)
+	}
+	h.wantTails(
+		"GET /cw_fea/real/cw/api/planned-maintenances?pageNum=1&pageSize=100&from=1791350000000&to=1791436400000&timeType=endTime",
+		"GET /cw_fea/real/cw/api/planned-maintenances?pageNum=2&pageSize=100&from=1791350000000&to=1791436400000&timeType=endTime",
+	)
+}
