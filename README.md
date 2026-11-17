@@ -86,6 +86,9 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 ./ncp vpc routes                                # 라우트 테이블별 subnet·라우트
 ./ncp acg get web-acg                           # ACG inbound/outbound 규칙
 ./ncp server list                               # 서버(NKS 워커 포함)·IP·반납 보호
+./ncp server get app-w                          # 서버 상세와 NIC (이름 또는 serverInstanceNo)
+./ncp server stop app-w app-x                   # 여러 대를 한 요청으로 — 상태 전이는 비동기
+./ncp server protect app-w off                  # 반납 보호 해제 (on|off 외의 값은 거부)
 ./ncp pg get prod-pg                            # PostgreSQL 서버별 역할·존·스토리지·백업 설정
 ./ncp secret list                               # 시크릿 목록 (값 미노출)
 ./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만

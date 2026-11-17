@@ -122,7 +122,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Billing | `pageNo=1` (`pageSize=1000`, 0 은 906) | 빈 페이지 또는 누적 `>= totalRows` |
 | Cloud Insight 이벤트 | 바디 `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 누적 `>= totalRecords` |
 | Cloud Log Analytics 검색 | 바디 `pageNo=1` (`pageSize` 1~100, 총 1만 건 상한) | `isPaged == false` 또는 빈 페이지 |
-| Server 목록 (서버 · ACG · NIC) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
+| Server 목록 (서버 · ACG · NIC · 로그인 키) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버·로그인 키는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
 
 한쪽을 다른 쪽에 복사하면 첫 페이지를 두 번 읽거나 한 페이지를 빠뜨린다.
 

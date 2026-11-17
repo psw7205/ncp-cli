@@ -187,17 +187,160 @@ func (s *VServer) ResolveServerNo(ctx context.Context, ref string) (string, erro
 	if digitsPattern.MatchString(ref) {
 		return ref, nil
 	}
-	servers, err := s.listAll(ctx, "getServerInstanceList", "serverInstanceList", "")
-	if err != nil {
-		return "", err
-	}
-	sv, err := PickOne(ref, servers, RefSpec{
-		Kind: "server", Hint: "'ncp server list' 로 확인",
-		NameKey: "serverName", IDKey: "serverInstanceNo", IDLabel: "serverInstanceNo",
-		Detail: func(m map[string]any) string { return "(" + Str(m, "serverInstanceStatus", "code") + ")" },
-	})
+	sv, err := s.pickServer(ctx, ref)
 	if err != nil {
 		return "", err
 	}
 	return Str(sv, "serverInstanceNo"), nil
+}
+
+// ResolveServerNos 는 이름 ref 가 하나라도 있으면 서버 목록을 한 번만 조회한다.
+func (s *VServer) ResolveServerNos(ctx context.Context, refs []string) ([]string, error) {
+	var servers []map[string]any
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if digitsPattern.MatchString(ref) {
+			out = append(out, ref)
+			continue
+		}
+		if servers == nil {
+			var err error
+			if servers, err = s.listAll(ctx, "getServerInstanceList", "serverInstanceList", ""); err != nil {
+				return nil, err
+			}
+		}
+		sv, err := PickOne(ref, servers, serverRef)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Str(sv, "serverInstanceNo"))
+	}
+	return out, nil
+}
+
+var serverRef = RefSpec{
+	Kind: "server", Hint: "'ncp server list' 로 확인",
+	NameKey: "serverName", IDKey: "serverInstanceNo", IDLabel: "serverInstanceNo",
+	Detail: func(m map[string]any) string { return "(" + Str(m, "serverInstanceStatus", "code") + ")" },
+}
+
+func (s *VServer) pickServer(ctx context.Context, ref string) (map[string]any, error) {
+	servers, err := s.listAll(ctx, "getServerInstanceList", "serverInstanceList", "")
+	if err != nil {
+		return nil, err
+	}
+	return PickOne(ref, servers, serverRef)
+}
+
+// ResolveServer 는 서버 객체에 NIC 목록을 networkInterfaceList 로 붙여 준다(Servers 와 같은 모양).
+// 목록 원소와 상세 응답은 같은 ServerInstance 타입이라 이름 해석은 상세를 다시 부르지 않는다.
+func (s *VServer) ResolveServer(ctx context.Context, ref string) (map[string]any, error) {
+	if ref == "" {
+		return nil, errors.New("server 이름 또는 serverInstanceNo 가 필요하다")
+	}
+	var sv map[string]any
+	if digitsPattern.MatchString(ref) {
+		res, err := s.call(ctx, "getServerInstanceDetail", "&serverInstanceNo="+ref)
+		if err != nil {
+			return nil, err
+		}
+		list := Objs(res, "serverInstanceList")
+		if len(list) == 0 {
+			return nil, fmt.Errorf("server '%s' 없음 — %s", ref, serverRef.Hint)
+		}
+		sv = list[0]
+	} else {
+		var err error
+		if sv, err = s.pickServer(ctx, ref); err != nil {
+			return nil, err
+		}
+	}
+	nics, err := s.NICs(ctx, Str(sv, "serverInstanceNo"))
+	if err != nil {
+		return nil, err
+	}
+	sv["networkInterfaceList"] = nics
+	return sv, nil
+}
+
+// ResolveNIC — 이름은 리전 NIC 목록에서 정확히 고른다.
+func (s *VServer) ResolveNIC(ctx context.Context, ref string) (map[string]any, error) {
+	if ref == "" {
+		return nil, errors.New("NIC 이름 또는 networkInterfaceNo 가 필요하다")
+	}
+	if digitsPattern.MatchString(ref) {
+		res, err := s.call(ctx, "getNetworkInterfaceDetail", "&networkInterfaceNo="+ref)
+		if err != nil {
+			return nil, err
+		}
+		list := Objs(res, "networkInterfaceList")
+		if len(list) == 0 {
+			return nil, fmt.Errorf("NIC '%s' 없음 — 'ncp server nics' 로 확인", ref)
+		}
+		return list[0], nil
+	}
+	nics, err := s.NICs(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	return PickOne(ref, nics, RefSpec{
+		Kind: "NIC", Hint: "'ncp server nics' 로 확인",
+		NameKey: "networkInterfaceName", IDKey: "networkInterfaceNo", IDLabel: "networkInterfaceNo",
+		Detail: func(m map[string]any) string { return Str(m, "ip") },
+	})
+}
+
+func (s *VServer) LoginKeys(ctx context.Context) ([]map[string]any, error) {
+	return s.listAll(ctx, "getLoginKeyList", "loginKeyList", "")
+}
+
+func (s *VServer) Zones(ctx context.Context) ([]map[string]any, error) {
+	res, err := s.call(ctx, "getZoneList", "")
+	if err != nil {
+		return nil, err
+	}
+	return Objs(res, "zoneList"), nil
+}
+
+// Regions — call 이 붙이는 regionCode 는 이 API 문서에 없지만 무시된다(실측).
+func (s *VServer) Regions(ctx context.Context) ([]map[string]any, error) {
+	res, err := s.call(ctx, "getRegionList", "")
+	if err != nil {
+		return nil, err
+	}
+	return Objs(res, "regionList"), nil
+}
+
+// ServerPowerOp — start / stop / reboot 은 전부 serverInstanceNoList.N 을 받아 서버 목록을 준다.
+type ServerPowerOp string
+
+const (
+	ServerStart  ServerPowerOp = "startServerInstances"
+	ServerStop   ServerPowerOp = "stopServerInstances"
+	ServerReboot ServerPowerOp = "rebootServerInstances"
+)
+
+// Power 는 요청을 접수한 시점의 서버 목록을 준다 — 상태 전이는 비동기다.
+func (s *VServer) Power(ctx context.Context, op ServerPowerOp, nos []string) ([]map[string]any, error) {
+	q := ""
+	for i, no := range nos {
+		q += fmt.Sprintf("&serverInstanceNoList.%d=%s", i+1, encodeURIComponent(no))
+	}
+	res, err := s.call(ctx, string(op), q)
+	if err != nil {
+		return nil, err
+	}
+	return Objs(res, "serverInstanceList"), nil
+}
+
+func (s *VServer) SetProtectTermination(ctx context.Context, no string, protect bool) error {
+	_, err := s.call(ctx, "setProtectServerTermination",
+		fmt.Sprintf("&serverInstanceNo=%s&isProtectServerTermination=%t", encodeURIComponent(no), protect))
+	return err
+}
+
+func (s *VServer) RenameServer(ctx context.Context, no, name string) error {
+	_, err := s.call(ctx, "changeServerInstanceName",
+		"&serverInstanceNo="+encodeURIComponent(no)+"&serverName="+encodeURIComponent(name))
+	return err
 }

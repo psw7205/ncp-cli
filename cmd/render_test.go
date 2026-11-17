@@ -197,6 +197,78 @@ func TestRenderServerListAndNICs(t *testing.T) {
 		"nic-5733952 no=5733952 eth0 10.10.1.7 [USED] subnetNo=282637 acg=330562,410336 instanceNo=141067723")
 }
 
+// 설명은 있을 때만 줄이 생긴다. 사용하지 않는 NIC 은 deviceName 이 빈 문자열이고 instanceNo 가 없다.
+func TestRenderServerAndNIC(t *testing.T) {
+	s := obj(t, `{"serverInstanceNo":"141067723","serverName":"app-w","serverInstanceStatusName":"running",
+		"serverInstanceStatus":{"code":"RUN"},"serverInstanceOperation":{"code":"NULL"},"serverSpecCode":"s2-g3a",
+		"cpuCount":2,"memorySize":8589934592,"serverImageProductCode":"SW.VSVR.OS.LNX64.UBNTU.SVR24.G003",
+		"platformType":{"code":"UBS64","codeName":"Ubuntu Server 64 Bit"},"zoneCode":"KR-1","vpcNo":"131974",
+		"subnetNo":"282637","loginKeyName":"deploy-key","isProtectServerTermination":false,
+		"createDate":"2026-10-01T10:00:00+0900","uptime":"2026-10-01T10:02:00+0900","serverDescription":"",
+		"networkInterfaceList":[{"deviceName":"eth0","ip":"10.10.1.7","networkInterfaceName":"nic-5733952",
+			"networkInterfaceNo":"5733952","accessControlGroupNoList":["330562"]}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderServer(w, s) }),
+		"name        app-w",
+		"no          141067723",
+		"status      running [RUN] op=NULL",
+		"spec        s2-g3a vcpu=2 mem=8GB",
+		"image       SW.VSVR.OS.LNX64.UBNTU.SVR24.G003 (Ubuntu Server 64 Bit)",
+		"zone        KR-1 vpcNo=131974 subnetNo=282637",
+		"publicIp    -",
+		"loginKey    deploy-key",
+		"protect     N",
+		"created     2026-10-01T10:00:00+0900",
+		"uptime      2026-10-01T10:02:00+0900",
+		"nic         eth0 10.10.1.7 nic-5733952 no=5733952 acg=330562",
+	)
+
+	n := obj(t, `{"networkInterfaceNo":"700000","networkInterfaceName":"spare-nic","subnetNo":"282637",
+		"deleteOnTermination":false,"isDefault":false,"deviceName":"","networkInterfaceStatus":{"code":"NOTUSED"},
+		"ip":"10.0.20.6","macAddress":"F2:00:00:00:00:A3","accessControlGroupNoList":["330562"],
+		"networkInterfaceDescription":"standby","secondaryIpList":["10.0.20.7","10.0.20.8"]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderNIC(w, n) }),
+		"name        spare-nic",
+		"no          700000",
+		"status      NOTUSED",
+		"ip          10.0.20.6",
+		"secondaryIp 10.0.20.7, 10.0.20.8",
+		"mac         F2:00:00:00:00:A3",
+		"subnetNo    282637",
+		"device      -",
+		"instanceNo  -",
+		"default     N deleteOnTermination=N",
+		"acg         330562",
+		"description standby",
+	)
+}
+
+func TestRenderLoginKeysZonesRegions(t *testing.T) {
+	k := obj(t, `{"keyName":"deploy-key","createDate":"2026-01-12T11:42:28+0900","fingerprint":"aa:bb:cc"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderLoginKeys(w, []map[string]any{k}, "KR") }),
+		"deploy-key created=2026-01-12T11:42:28+0900 fingerprint=aa:bb:cc")
+	wantLines(t, render(func(w *bytes.Buffer) { renderLoginKeys(w, nil, "KR") }),
+		"(region KR 에 로그인 키 없음)")
+
+	z := obj(t, `{"zoneName":"KR-1","zoneCode":"KR-1","regionCode":"KR","zoneDescription":"가산 zone"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderZones(w, []map[string]any{z}, "KR") }),
+		"KR-1 KR 가산 zone")
+	wantLines(t, render(func(w *bytes.Buffer) { renderZones(w, nil, "USWN") }),
+		"(region USWN 에 존 없음)")
+
+	g := obj(t, `{"regionCode":"SGN","regionName":"Singapore(New)"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderRegions(w, []map[string]any{g}) }),
+		"SGN Singapore(New)")
+}
+
+// 상태 전이는 비동기라 응답의 상태명(booting 등)은 접수 시점 값이다.
+func TestRenderServerPower(t *testing.T) {
+	sv := obj(t, `{"serverInstanceNo":"11","serverName":"app-a","serverInstanceStatusName":"shutting down"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderServerPower(w, "정지", []string{"11"}, []map[string]any{sv}) }),
+		"정지 요청됨: 11",
+		"  app-a no=11 shutting down",
+		"상태 확인: ncp server get <name|serverInstanceNo>")
+}
+
 func TestRenderNKSList(t *testing.T) {
 	c := obj(t, `{"uuid":"u1","name":"prod","status":"RUNNING","k8sVersion":"1.32.3",
 		"nodeCount":3,"hypervisorCode":"KVM","zoneCode":"KR-1"}`)
@@ -802,6 +874,12 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 		{"acg rule-add", acgRuleResult{AccessControlGroupNo: "330562", VpcNo: "131974", Direction: "inbound",
 			Protocol: "TCP", IPBlock: "10.0.0.0/8", PortRange: "22", Action: "added"},
 			`{"accessControlGroupNo":"330562","vpcNo":"131974","direction":"inbound","protocolTypeCode":"TCP","ipBlock":"10.0.0.0/8","portRange":"22","action":"added"}`},
+		{"server stop", serverPowerResult{Action: "stop", ServerInstanceNoList: []string{"11", "22"}},
+			`{"action":"stop","serverInstanceNoList":["11","22"]}`},
+		{"server protect", serverProtectResult{ServerInstanceNo: "11", IsProtectServerTermination: false},
+			`{"serverInstanceNo":"11","isProtectServerTermination":false}`},
+		{"server rename", serverRenameResult{ServerInstanceNo: "11", ServerName: "app-w2"},
+			`{"serverInstanceNo":"11","serverName":"app-w2"}`},
 		{"pg rm", pgDeleteResult{InstanceNo: "100", ServiceName: "prod-pg", Deleted: true},
 			`{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg","deleted":true}`},
 	} {

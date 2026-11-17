@@ -39,8 +39,8 @@ func TestUsageTree(t *testing.T) {
 	if services != 11 {
 		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 83 {
-		t.Errorf("커맨드 %d개, 기대 83개", commands)
+	if commands != 93 {
+		t.Errorf("커맨드 %d개, 기대 93개", commands)
 	}
 
 	for _, want := range []string{
@@ -171,6 +171,12 @@ func TestArgCountValidation(t *testing.T) {
 		// ICMP 는 port 가 없어 다섯째 인자가 설명이 되는데, 삭제는 설명을 받지 않는다
 		{[]string{"acg", "rule-rm", "x", "in", "ICMP", "10.0.0.0/8", "extra"}, "usage: ncp acg rule-rm <name|acgNo> <in|out> <protocol> <ipBlock|acgNo> [port]"},
 		{[]string{"server", "nics", "a", "b"}, "usage: ncp server nics [serverInstanceNo|name]"},
+		{[]string{"server", "stop"}, "usage: ncp server stop <name|serverInstanceNo>..."},
+		{[]string{"server", "reboot", "app-a", ""}, "usage: ncp server reboot <name|serverInstanceNo>..."},
+		{[]string{"server", "protect", "x"}, "usage: ncp server protect <name|serverInstanceNo> <on|off>"},
+		{[]string{"server", "protect", "", "on"}, "usage: ncp server protect <name|serverInstanceNo> <on|off>"},
+		{[]string{"server", "rename", "", "app-w2"}, "usage: ncp server rename <name|serverInstanceNo> <newName>"},
+		{[]string{"server", "zones", "KR", "x"}, "usage: ncp server zones [regionCode]"},
 		{[]string{"pg", "specs"}, "usage: ncp pg specs <imageProductCode>"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
@@ -193,6 +199,8 @@ func TestMissingRefMessages(t *testing.T) {
 		{[]string{"subaccount", "get"}, "loginId 또는 subAccountId 가 필요하다"},
 		{[]string{"subaccount", "role-get"}, "role 이름 또는 roleNo 가 필요하다"},
 		{[]string{"acg", "get"}, "ACG 이름 또는 번호가 필요하다"},
+		{[]string{"server", "get"}, "server 이름 또는 serverInstanceNo 가 필요하다"},
+		{[]string{"server", "nic"}, "NIC 이름 또는 networkInterfaceNo 가 필요하다"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
@@ -215,6 +223,10 @@ func TestLocalValidationBeforeRequest(t *testing.T) {
 		{[]string{"acg", "rule-add", "x", "both", "TCP", "10.0.0.0/8", "22"}, "방향은 in 또는 out 이다: 'both'"},
 		{[]string{"acg", "rule-add", "x", "in", "TCP", "10.0.0.1", "22"}, "대상은 CIDR"},
 		{[]string{"acg", "rule-rm", "x", "in", "tcp", "10.0.0.0/8"}, "TCP 규칙은 port 가 필요하다"},
+		// 오타가 false(보호 해제)로 흘러가지 않는다
+		{[]string{"server", "protect", "x", "true"}, "반납 보호는 on 또는 off 다: 'true'"},
+		{[]string{"server", "rename", "x", "App_W"}, "서버 이름은 영문 소문자로 시작하는"},
+		{[]string{"server", "rename", "x", "app-"}, "서버 이름은 영문 소문자로 시작하는"},
 	} {
 		execute(t, nil, tc.args...).wantErr(t, tc.want)
 	}
