@@ -77,7 +77,7 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 
 `--json` 페이로드는 조회 계열은 언랩된 응답 그대로, 변이 계열은 식별 필드만 담은 객체다. 사람용
 출력이 감추는 값(엣지의 `tokenKey`, 시크릿의 암호화된 값, 서브 계정의 자동 생성 비밀번호,
-로그 수집 에이전트의 `configKey`)은 `--json` 에도 실리지 않는다.
+로그 수집 에이전트의 `configKey`, 시크릿 교체 작업의 `jobToken`)은 `--json` 에도 실리지 않는다.
 
 ## 커맨드 예시
 

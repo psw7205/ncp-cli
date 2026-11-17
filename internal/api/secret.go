@@ -279,6 +279,10 @@ func (s *Secret) Logs(ctx context.Context, id string, from, to time.Time) ([]map
 			return nil, err
 		}
 		batch := Objs(d, "result")
+		for _, l := range batch {
+			// message 는 data 를 JSON 문자열로 한 번 더 담고 교체 작업의 jobToken 을 싣는다(문서 응답 예시).
+			delete(l, "message")
+		}
 		out = append(out, batch...)
 
 		if len(batch) < secretLogPageSize {

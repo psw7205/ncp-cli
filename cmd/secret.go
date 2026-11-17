@@ -361,9 +361,6 @@ type secretRotationCancelResult struct {
 	Cancelled bool   `json:"cancelled"`
 }
 
-// 로그의 message 는 같은 내용을 JSON 문자열로 한 번 더 담는다(교체 작업의 jobToken 포함). jobToken 은
-// 교체 콜백 API 의 경로 인자일 뿐 서명 키 없이는 쓸 수 없고, 문서가 그 출처로 이 API 를 가리킨다.
-// 사람 출력은 구조화된 data 만 쓴다.
 func renderSecretLogs(w io.Writer, logs []map[string]any) {
 	if len(logs) == 0 {
 		fmt.Fprintln(w, "(로그 없음)")

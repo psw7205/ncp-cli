@@ -281,7 +281,8 @@ func TestSecretLogsQueryAndPaging(t *testing.T) {
 	}
 	h := newHarness(t,
 		secretDataStub(map[string]any{"currentPage": 1, "totalPage": 2, "result": full}),
-		secretDataStub(map[string]any{"currentPage": 2, "totalPage": 2, "result": []any{map[string]any{"timestamp": "x"}}}),
+		secretDataStub(map[string]any{"currentPage": 2, "totalPage": 2, "result": []any{map[string]any{"timestamp": "x",
+			"message": `{"action":"RETRY_ROTATION","jobToken":"job-token-1"}`}}}),
 	)
 	from := time.UnixMilli(1759708800000)
 	to := time.UnixMilli(1759795200123)
@@ -297,6 +298,9 @@ func TestSecretLogsQueryAndPaging(t *testing.T) {
 	)
 	if len(got) != secretLogPageSize+1 {
 		t.Fatalf("로그 %d건", len(got))
+	}
+	if _, ok := got[secretLogPageSize]["message"]; ok {
+		t.Error("jobToken 을 담은 message 가 남았다")
 	}
 }
 
