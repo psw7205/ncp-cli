@@ -162,6 +162,27 @@ func TestSecretListHumanOutputThroughCLI(t *testing.T) {
 	}
 }
 
+// 연결된 트리거가 없으면 triggerId 가 문서상 조건부 필수다. 상세를 읽어 변이 전에 멈추고 무엇을
+// 넣을지 안내해야 한다.
+func TestSecretRotationOnRequiresTriggerBeforePost(t *testing.T) {
+	isolate(t)
+	withKeys(t)
+	srv, calls := secretServer(t)
+	t.Setenv("NCP_SECRETMANAGER_ENDPOINT", srv.URL+"/secretmanager")
+
+	r := execute(t, nil, "secret", "rotation-on", "mysecret", "30")
+	r.wantErr(t, "'mysecret' 에 연결된 트리거가 없다")
+	r.wantErr(t, "ncp secret triggers")
+	for _, c := range *calls {
+		if c.method != http.MethodGet {
+			t.Errorf("변이 요청이 나갔다: %s %s", c.method, c.uri)
+		}
+	}
+	if want := "/secretmanager/api/v1/secrets/" + e2eSecretID; (*calls)[len(*calls)-1].uri != want {
+		t.Errorf("마지막 요청 %s, 기대 상세 조회 %s", (*calls)[len(*calls)-1].uri, want)
+	}
+}
+
 // '-' 인자에 터미널이 물리면 기다려도 입력이 오지 않는다. 사람에게는 멈춘 프롬프트,
 // 에이전트에게는 원인 없는 타임아웃이 되므로 즉시 안내한다.
 //

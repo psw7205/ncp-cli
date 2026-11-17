@@ -39,8 +39,8 @@ func TestUsageTree(t *testing.T) {
 	if services != 11 {
 		t.Errorf("서비스 %d개, 기대 11개", services)
 	}
-	if commands != 130 {
-		t.Errorf("커맨드 %d개, 기대 130개", commands)
+	if commands != 138 {
+		t.Errorf("커맨드 %d개, 기대 138개", commands)
 	}
 
 	for _, want := range []string{
@@ -67,7 +67,8 @@ func TestCommandOrderIsRegistrationOrder(t *testing.T) {
 			secretCmds = append(secretCmds, strings.Fields(l)[1])
 		}
 	}
-	want := []string{"list", "get", "value", "set", "memo", "create", "enable", "disable", "rm", "rm-cancel"}
+	want := []string{"list", "get", "logs", "triggers", "keys", "value", "set", "memo", "create",
+		"enable", "disable", "rm", "rm-cancel", "rotation-on", "rotation-off", "rotation-cancel"}
 	if strings.Join(secretCmds, " ") != strings.Join(want, " ") {
 		t.Errorf("secret 커맨드 순서:\n  got  %v\n  want %v", secretCmds, want)
 	}
@@ -201,6 +202,8 @@ func TestMissingRefMessages(t *testing.T) {
 	}{
 		{[]string{"secret", "get"}, "secret name 또는 secretId 가 필요하다"},
 		{[]string{"secret", "disable"}, "secret name 또는 secretId 가 필요하다"},
+		{[]string{"secret", "logs"}, "secret name 또는 secretId 가 필요하다"},
+		{[]string{"secret", "rotation-cancel"}, "secret name 또는 secretId 가 필요하다"},
 		{[]string{"edge", "get"}, "edge name 또는 edgeId 가 필요하다"},
 		{[]string{"nks", "get"}, "cluster name 또는 uuid 가 필요하다"},
 		{[]string{"pg", "rm"}, "instance name 또는 instanceNo 가 필요하다"},
@@ -229,6 +232,10 @@ func TestLocalValidationBeforeRequest(t *testing.T) {
 	}{
 		{[]string{"secret", "create", "ab", `{"a":1}`}, "invalid secret name 'ab'"},
 		{[]string{"secret", "create", "abc", "plain-text"}, "JSON 객체만 허용"},
+		{[]string{"secret", "rotation-on", "x", "731"}, "교체 주기는 1~730일이어야 한다: 731"},
+		{[]string{"secret", "rotation-on", "x", "90d"}, "days 는 정수여야 한다: '90d'"},
+		{[]string{"secret", "logs", "x", "7x"}, "시각은 ISO 8601"},
+		{[]string{"edge", "cert", "cdn"}, "slotId 는 숫자다: 'cdn'"},
 		{[]string{"subaccount", "role-create", "x", "sso"}, "Server|Account|Service"},
 		{[]string{"edge", "sign", "x", "/a/*", "0"}, "seconds 는 양의 정수여야 한다: '0'"},
 		{[]string{"edge", "sign", "x", "/a/*", "1.5"}, "seconds 는 양의 정수여야 한다: '1.5'"},

@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Secret Manager 엔드포인트는 KR 격리 키·일본 리전에서 host 에 path 가 붙는다.
 // 그 path 를 host 쪽에 남겨두면 요청 URL 에만 반영되고 서명 입력에서 빠진다.
@@ -265,4 +268,120 @@ func TestSecretPreservesLargeIntegers(t *testing.T) {
 	if s := Str(got[0], "registerDate"); s != "1753065580243" {
 		t.Fatalf("registerDate = %q", s)
 	}
+}
+
+// ── 로그·트리거·보호 키·자동 교체 ────────────────────────────────────────────
+
+// 로그는 문서상 목록 API 와 페이지 필드 이름이 다르다(result / totalPage). 시각 단위(ms)가
+// 틀려도 왕복은 성공할 수 있어 쿼리 문자열을 축자로 고정한다.
+func TestSecretLogsQueryAndPaging(t *testing.T) {
+	full := make([]any, secretLogPageSize)
+	for i := range full {
+		full[i] = map[string]any{"timestamp": "2026-10-06T00:00:00Z"}
+	}
+	h := newHarness(t,
+		secretDataStub(map[string]any{"currentPage": 1, "totalPage": 2, "result": full}),
+		secretDataStub(map[string]any{"currentPage": 2, "totalPage": 2, "result": []any{map[string]any{"timestamp": "x"}}}),
+	)
+	from := time.UnixMilli(1759708800000)
+	to := time.UnixMilli(1759795200123)
+
+	got, err := h.secret("/secretmanager").Logs(t.Context(), secretID, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := "&pageSize=100&timestampFrom=1759708800000&timestampTo=1759795200123"
+	h.wantTails(
+		"GET /secretmanager/api/v1/secrets/"+secretID+"/logs?pageNo=1"+q,
+		"GET /secretmanager/api/v1/secrets/"+secretID+"/logs?pageNo=2"+q,
+	)
+	if len(got) != secretLogPageSize+1 {
+		t.Fatalf("로그 %d건", len(got))
+	}
+}
+
+func TestSecretTriggersAndKeysPaths(t *testing.T) {
+	h := newHarness(t,
+		secretDataStub(map[string]any{"triggerList": []any{map[string]any{"id": "t1", "name": "rotator"}}}),
+		secretDataStub(map[string]any{"keyList": []any{map[string]any{"keyId": 0, "keyName": "default"}}}),
+	)
+	svc := h.secret("")
+	triggers, err := svc.Triggers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := svc.ProtectionKeys(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails("GET /api/v1/triggers", "GET /api/v1/keys")
+	if len(triggers) != 1 || len(keys) != 1 || Str(keys[0], "keyId") != "0" {
+		t.Fatalf("triggers %v keys %v", triggers, keys)
+	}
+}
+
+func TestSecretResolveTriggerID(t *testing.T) {
+	list := secretDataStub(map[string]any{"triggerList": []any{
+		map[string]any{"id": "t1", "name": "rotator"},
+		map[string]any{"id": "t2", "name": "dup"},
+		map[string]any{"id": "t3", "name": "dup"},
+	}})
+	for ref, want := range map[string]string{"t1": "t1", "rotator": "t1"} {
+		got, err := newHarness(t, list).secret("").ResolveTriggerID(t.Context(), ref)
+		if err != nil || got != want {
+			t.Errorf("%s → %q, %v; want %q", ref, got, err, want)
+		}
+	}
+	_, err := newHarness(t, list).secret("").ResolveTriggerID(t.Context(), "dup")
+	wantErr(t, err, "trigger 'dup' 가 2개")
+	_, err = newHarness(t, list).secret("").ResolveTriggerID(t.Context(), "nope")
+	wantErr(t, err, "'ncp secret triggers' 로 확인")
+}
+
+func TestAssertRotationPeriod(t *testing.T) {
+	for _, good := range []int{1, 90, 730} {
+		if err := AssertRotationPeriod(good); err != nil {
+			t.Errorf("%d: %v", good, err)
+		}
+	}
+	for _, bad := range []int{0, -1, 731} {
+		wantErr(t, AssertRotationPeriod(bad), "1~730일")
+	}
+}
+
+// 주기·트리거를 주지 않으면 필드를 생략해 서버 기본값(90일·연결된 트리거)을 쓴다.
+func TestSecretEnableAutoRotationBody(t *testing.T) {
+	h := newHarness(t, secretDataStub(map[string]any{}), secretDataStub(map[string]any{}))
+	svc := h.secret("")
+	if _, err := svc.EnableAutoRotation(t.Context(), secretID, 30, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EnableAutoRotation(t.Context(), secretID, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := "POST /api/v1/secrets/" + secretID + "/enable-auto-rotation"
+	h.wantTails(p, p)
+	h.wantBody(0, `{"rotationPeriod":30,"triggerId":"t1"}`)
+	h.wantBody(1, `{}`)
+}
+
+// slug 는 cancel-rotation-job 이지만 URI 는 /cancel-rotation 이다. 성공 응답의 data 는 null 이다.
+func TestSecretDisableAndCancelRotationPaths(t *testing.T) {
+	h := newHarness(t,
+		secretDataStub(map[string]any{"secretId": secretID, "autoRotationYN": "N"}),
+		ok(map[string]any{"code": "SUCCESS", "data": nil}),
+	)
+	svc := h.secret("")
+	if _, err := svc.DisableAutoRotation(t.Context(), secretID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CancelRotation(t.Context(), secretID); err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"POST /api/v1/secrets/"+secretID+"/disable-auto-rotation",
+		"POST /api/v1/secrets/"+secretID+"/cancel-rotation",
+	)
+	h.wantBody(0, "")
+	h.wantBody(1, "")
 }

@@ -91,6 +91,27 @@ func newEdge(app *App) *cobra.Command {
 				return app.emit(c, status, func(w io.Writer) { fmt.Fprintln(w, api.AsStr(status)) })
 			}),
 
+		leaf(spec{line: "edge certs", describe: "프로비저닝된 인증서 목록 — 상태·도메인·TLS·만료일", min: 0, max: 0},
+			func(c *cobra.Command, _ []string) error {
+				certs, err := edge().Certificates(c.Context())
+				if err != nil {
+					return err
+				}
+				return app.emit(c, certs, func(w io.Writer) { renderEdgeCerts(w, certs) })
+			}),
+
+		leaf(spec{line: "edge cert <slotId>", describe: "인증서 상세 — SAN·일련 번호·연결된 엣지", min: 1, max: 1},
+			func(c *cobra.Command, args []string) error {
+				if !api.LooksLikeEdgeID(args[0]) {
+					return fmt.Errorf("slotId 는 숫자다: '%s' — 'ncp edge certs' 로 확인", args[0])
+				}
+				d, err := edge().Certificate(c.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				return app.emit(c, d, func(w io.Writer) { renderEdgeCert(w, d) })
+			}),
+
 		leaf(spec{line: "edge sign <name|id> <acl> [seconds]", describe: "서명 URL 토큰 발급 (기본 1시간) — GLOBAL_EDGE_SECRET_KEY 필요", min: 2, max: 3},
 			func(c *cobra.Command, args []string) error { return runEdgeSign(app, c, args) }),
 
@@ -442,6 +463,40 @@ func renderEdge(w io.Writer, d map[string]any) {
 		logging = "켜짐"
 	}
 	r.put("logging", logging)
+}
+
+func renderEdgeCerts(w io.Writer, certs []map[string]any) {
+	if len(certs) == 0 {
+		fmt.Fprintln(w, "(인증서 없음)")
+		return
+	}
+	for _, c := range certs {
+		fmt.Fprintf(w, "%s [%s] %s region=%s tls=%s exp=%s slotId=%s\n",
+			api.Str(c, "certificateName"), api.Str(c, "provisionStatus"), api.Str(c, "commonName"),
+			api.Str(c, "serviceRegion"), api.Str(c, "tlsVersion"), api.Str(c, "expirationDate"), api.Str(c, "slotId"))
+	}
+}
+
+func renderEdgeCert(w io.Writer, d map[string]any) {
+	r := rows{w: w, width: 13}
+	r.put("slotId", api.Str(d, "slotId"))
+	for _, c := range api.Objs(d, "certificates") {
+		r.putf("certificate", "%s %s region=%s exp=%s", api.Str(c, "cmCertificateName"), api.Str(c, "commonName"),
+			api.Str(c, "serviceRegion"), api.Str(c, "expirationDate"))
+		if san := api.StrList(c, "sanDomains"); len(san) > 0 {
+			r.put("  san", strings.Join(san, ", "))
+		}
+		r.put("  serial", dash(c, "serialNumber"))
+	}
+	edges := api.Objs(d, "linkedEdges", "content")
+	if len(edges) == 0 {
+		r.put("edges", "없음")
+		return
+	}
+	for _, e := range edges {
+		r.putf("edge", "%s [%s] %s profile=%s", api.Str(e, "edgeName"), api.Str(e, "edgeStatus"),
+			api.Str(e, "serviceDomain"), api.Str(e, "profileName"))
+	}
 }
 
 func renderPurgeStatus(w io.Writer, d map[string]any) {

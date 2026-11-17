@@ -726,6 +726,71 @@ func TestRenderSecretOmitsConditionalRows(t *testing.T) {
 	}
 }
 
+func TestRenderSecretLogs(t *testing.T) {
+	l := obj(t, `{"timestamp":"2026-10-06T05:05:06.298Z","type":"Secret_Manager_Log",
+		"data":{"secret":{"id":"abc","name":"db-cred"},
+		"requestor":{"requestType":"API","ip":"192.0.2.10"},"api":{"result":"SUCCESS","action":"Get Secret Value"}},
+		"message":"{\"jobToken\":\"x\"}"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretLogs(w, []map[string]any{l}) }),
+		"2026-10-06T05:05:06.298Z Get Secret Value SUCCESS by API 192.0.2.10")
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretLogs(w, nil) }), "(로그 없음)")
+}
+
+func TestRenderSecretTriggers(t *testing.T) {
+	tr := obj(t, `{"id":"t1","name":"rotator","platform":"VPC","region":"KR",
+		"linkedSecretList":["a","b"],"actionList":[{"name":"rotate-db"},{"name":"notify"}]}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretTriggers(w, []map[string]any{tr}) }),
+		"rotator id=t1 VPC/KR linked=2 actions=rotate-db,notify")
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretTriggers(w, nil) }),
+		"(트리거 없음 — 자동 교체에는 Cloud Functions 트리거가 필요하다)")
+}
+
+// 기본 키는 상태·타입·태그를 빈 문자열로 준다(실호출 확인) — 빈 칸 대신 '-' 로 자리를 지킨다.
+func TestRenderSecretKeys(t *testing.T) {
+	def := obj(t, `{"keyId":0,"keyTag":"","keyName":"Secret Manager Default Key","keyStatus":"","keyType":"","kmsBoundaryType":"ISOLATED"}`)
+	user := obj(t, `{"keyId":12345,"keyTag":"kr-tag","keyName":"app-key","keyStatus":"ENABLE","keyType":"AES256","kmsBoundaryType":"ISOLATED"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretKeys(w, []map[string]any{def, user}) }),
+		"Secret Manager Default Key [-] - boundary=ISOLATED keyId=0 tag=-",
+		"app-key [ENABLE] AES256 boundary=ISOLATED keyId=12345 tag=kr-tag",
+	)
+}
+
+func TestRenderSecretRotationOn(t *testing.T) {
+	res := secretRotationResult{SecretID: "abc", AutoRotationYN: "Y", AutoRotationPeriod: "30",
+		NextRotationDate: "2026-11-05T00:00:00.000Z", TriggerID: "t1", TriggerName: "rotator"}
+	wantLines(t, render(func(w *bytes.Buffer) { renderSecretRotationOn(w, "db-cred", res) }),
+		"db-cred 자동 교체 설정됨 — 30일 주기, 다음 교체 2026-11-05T00:00:00.000Z",
+		"trigger rotator (t1)",
+	)
+}
+
+func TestRenderEdgeCerts(t *testing.T) {
+	c := obj(t, `{"slotId":69,"commonName":"cdn.example.com","serviceRegion":"KR_JP","tlsVersion":"1.2,1.3",
+		"cipherProfile":"GE-DEFAULT-v1","certificateName":"cdn-cert","expirationDate":"2027-01-31T23:59:59Z",
+		"provisionStatus":"RUNNING","provisionDate":"2026-01-01T00:00:00Z"}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeCerts(w, []map[string]any{c}) }),
+		"cdn-cert [RUNNING] cdn.example.com region=KR_JP tls=1.2,1.3 exp=2027-01-31T23:59:59Z slotId=69")
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeCerts(w, nil) }), "(인증서 없음)")
+}
+
+func TestRenderEdgeCert(t *testing.T) {
+	d := obj(t, `{"slotId":69,"certificates":[{"itemId":130,"serviceRegion":"KR_JP","cmCertificateName":"cdn-cert",
+		"commonName":"cdn.example.com","sanDomains":["static.example.com"],"serialNumber":"98:72:ff",
+		"expirationDate":"2027-01-31T23:59:59Z"}],
+		"linkedEdges":{"content":[{"profileName":"prof","edgeName":"cdn","serviceDomain":"cdn.example.com",
+		"edgeStatus":"RUNNING"}],"pageable":{"totalCount":1}}}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeCert(w, d) }),
+		"slotId       69",
+		"certificate  cdn-cert cdn.example.com region=KR_JP exp=2027-01-31T23:59:59Z",
+		"  san        static.example.com",
+		"  serial     98:72:ff",
+		"edge         cdn [RUNNING] cdn.example.com profile=prof",
+	)
+
+	d = obj(t, `{"slotId":69,"certificates":[],"linkedEdges":{"content":[]}}`)
+	wantLines(t, render(func(w *bytes.Buffer) { renderEdgeCert(w, d) }), "slotId       69", "edges        없음")
+}
+
 func TestRenderEdgeList(t *testing.T) {
 	e := obj(t, `{"edgeName":"cdn","statusType":"RUNNING","serviceRegionType":"KOREA","id":1001,
 		"profileName":"prof","domainName":"cdn.example.com",

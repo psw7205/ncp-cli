@@ -16,8 +16,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,6 +41,9 @@ func NewEdge(c *Client) *Edge { return &Edge{c: c, host: edgeHost} }
 //
 // code 를 HTTP 상태코드처럼 읽으면 안 된다 — 인증 실패의 code 는 '200' 이라(edge-overview
 // §응답 상태 코드) 상태코드 네임스페이스와 값이 겹친다.
+//
+// 서비스 고유 실패는 4xx 로도 온다 — 없는 인증서 슬롯은 403 + `{ code: "0032", message }` 다.
+// 그래서 code 검사를 HTTP 검사 앞에 끼운다.
 func (s *Edge) call(ctx context.Context, method, path string, body any) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, edgeTimeout)
 	defer cancel()
@@ -47,15 +52,19 @@ func (s *Edge) call(ctx context.Context, method, path string, body any) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if err := checkEnvelope(r); err != nil {
+	if err := gatewayError(r); err != nil {
 		return nil, err
 	}
-	m, ok := r.JSON.(map[string]any)
-	if !ok {
-		return nil, &HTTPError{Status: r.Status, Text: r.Text}
-	}
-	if code := Str(m, "code"); code != "0000" {
+	m, _ := r.JSON.(map[string]any)
+	code := Str(m, "code")
+	if code != "" && code != "0000" {
 		return nil, &APIError{Raw: strings.TrimSpace(code + " " + Str(m, "message"))}
+	}
+	if err := httpFailure(r); err != nil {
+		return nil, err
+	}
+	if code == "" {
+		return nil, &HTTPError{Status: r.Status, Text: r.Text}
 	}
 	// result 는 스칼라일 수 있다 (status 는 문자열, lifecycle 은 boolean). 빈 객체로 접지 않는다.
 	return m["result"], nil
@@ -249,6 +258,71 @@ func WithoutTokenKey(d map[string]any) map[string]any {
 	}
 	safe["cachingConfig"] = safeCaching
 	return safe
+}
+
+// 인증서 목록과 상세의 연결 엣지는 `{ content, pageable }` 로 페이징한다. pageNo 는 1-base 이고
+// 0 도 첫 페이지를 준다. offset(페이지 크기)은 50 을 넘기면 에러 없이 50 으로 깎인다 — 실호출 확인.
+const edgeCertPageSize = 50
+
+func edgePages(page func(n int) (map[string]any, error)) ([]map[string]any, error) {
+	out := []map[string]any{}
+	for n := 1; ; n++ {
+		p, err := page(n)
+		if err != nil {
+			return nil, err
+		}
+		batch := Objs(p, "content")
+		out = append(out, batch...)
+		if len(batch) == 0 || len(out) >= int(Num(p, "pageable", "totalCount")) {
+			return out, nil
+		}
+	}
+}
+
+func certPageQuery(n int) string {
+	return "?pageNo=" + strconv.Itoa(n) + "&offset=" + strconv.Itoa(edgeCertPageSize)
+}
+
+func (s *Edge) Certificates(ctx context.Context) ([]map[string]any, error) {
+	return edgePages(func(n int) (map[string]any, error) {
+		v, err := s.call(ctx, "GET", "/api/v1/certificate/provisioning"+certPageQuery(n), nil)
+		if err != nil {
+			return nil, err
+		}
+		d, _ := v.(map[string]any)
+		return d, nil
+	})
+}
+
+// Certificate 는 상세를 주되 연결 엣지(linkedEdges.content)를 전 페이지 합쳐 넣는다.
+// 응답에 개인키·비밀 필드는 없다 — 일련 번호·도메인·만료일뿐이다(실호출 확인).
+func (s *Edge) Certificate(ctx context.Context, slotID string) (map[string]any, error) {
+	var first map[string]any
+	linked, err := edgePages(func(n int) (map[string]any, error) {
+		v, err := s.call(ctx, "GET", "/api/v1/certificate/provisioning/"+encodeURIComponent(slotID)+certPageQuery(n), nil)
+		if err != nil {
+			return nil, err
+		}
+		d, _ := v.(map[string]any)
+		if first == nil {
+			first = d
+		}
+		return Obj(d, "linkedEdges"), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if first == nil {
+		return nil, fmt.Errorf("인증서 상세 응답이 객체가 아니다")
+	}
+	edges := maps.Clone(Obj(first, "linkedEdges"))
+	if edges == nil {
+		edges = map[string]any{}
+	}
+	edges["content"] = linked
+	out := maps.Clone(first)
+	out["linkedEdges"] = edges
+	return out, nil
 }
 
 func (s *Edge) Purge(ctx context.Context, edgeID int64, purgeType string, targets []string) ([]any, error) {

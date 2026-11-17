@@ -263,6 +263,102 @@ func (s *Secret) Transition(ctx context.Context, id, action string) (map[string]
 	return s.call(ctx, "POST", s.path(id, "/"+action), nil)
 }
 
+const secretLogPageSize = 100
+
+// Logs 는 기간 안의 이용 로그를 모은다. 문서상 페이지 필드 이름이 목록 API 와 다르다 —
+// `secretList`/`totalPageNo` 가 아니라 `result`/`totalPage` 다(실물 미확인 — 짧은 페이지로도
+// 멈춘다). 시각은 ms 다.
+func (s *Secret) Logs(ctx context.Context, id string, from, to time.Time) ([]map[string]any, error) {
+	out := []map[string]any{}
+	for page := 1; ; page++ {
+		d, err := s.call(ctx, "GET", s.path(id, "/logs")+
+			"?pageNo="+strconv.Itoa(page)+"&pageSize="+strconv.Itoa(secretLogPageSize)+
+			"&timestampFrom="+strconv.FormatInt(from.UnixMilli(), 10)+
+			"&timestampTo="+strconv.FormatInt(to.UnixMilli(), 10), nil)
+		if err != nil {
+			return nil, err
+		}
+		batch := Objs(d, "result")
+		out = append(out, batch...)
+
+		if len(batch) < secretLogPageSize {
+			return out, nil
+		}
+		if total, err := strconv.Atoi(Str(d, "totalPage")); err == nil && page >= total {
+			return out, nil
+		}
+	}
+}
+
+func (s *Secret) Triggers(ctx context.Context) ([]map[string]any, error) {
+	d, err := s.call(ctx, "GET", "/api/v1/triggers", nil)
+	if err != nil {
+		return nil, err
+	}
+	return Objs(d, "triggerList"), nil
+}
+
+func (s *Secret) ProtectionKeys(ctx context.Context) ([]map[string]any, error) {
+	d, err := s.call(ctx, "GET", "/api/v1/keys", nil)
+	if err != nil {
+		return nil, err
+	}
+	return Objs(d, "keyList"), nil
+}
+
+// ResolveTriggerID 는 트리거 아이디나 이름을 아이디로 바꾼다. 둘의 형식이 문서에 없어 목록에서
+// 아이디가 먼저 맞는지 보고, 아니면 이름으로 찾는다.
+func (s *Secret) ResolveTriggerID(ctx context.Context, ref string) (string, error) {
+	triggers, err := s.Triggers(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range triggers {
+		if Str(t, "id") == ref {
+			return ref, nil
+		}
+	}
+	m, err := PickOne(ref, triggers, RefSpec{
+		Kind: "trigger", Hint: "'ncp secret triggers' 로 확인",
+		NameKey: "name", IDKey: "id", IDLabel: "트리거 아이디",
+		Detail: func(m map[string]any) string { return "(" + Str(m, "platform") + " " + Str(m, "region") + ")" },
+	})
+	if err != nil {
+		return "", err
+	}
+	return Str(m, "id"), nil
+}
+
+// AssertRotationPeriod — 문서 범위 1~730일. 0 은 "생략" 이라 호출자가 거르기 전에 오지 않는다.
+func AssertRotationPeriod(days int) error {
+	if days >= 1 && days <= 730 {
+		return nil
+	}
+	return fmt.Errorf("교체 주기는 1~730일이어야 한다: %d", days)
+}
+
+// EnableAutoRotation — 트리거가 연결돼 있지 않으면 triggerId 가 조건부 필수다. 그 판정은
+// 상세 조회가 필요해 호출자가 한다. 빈 값은 필드를 생략해 서버 기본값(90일·기존 트리거)을 쓴다.
+func (s *Secret) EnableAutoRotation(ctx context.Context, id string, days int, triggerID string) (map[string]any, error) {
+	return s.call(ctx, "POST", s.path(id, "/enable-auto-rotation"),
+		secretRotationBody{RotationPeriod: days, TriggerID: triggerID})
+}
+
+func (s *Secret) DisableAutoRotation(ctx context.Context, id string) (map[string]any, error) {
+	return s.call(ctx, "POST", s.path(id, "/disable-auto-rotation"), nil)
+}
+
+// CancelRotation — slug 는 cancel-rotation-job 이지만 URI 에는 job 이 없다.
+func (s *Secret) CancelRotation(ctx context.Context, id string) error {
+	_, err := s.call(ctx, "POST", s.path(id, "/cancel-rotation"), nil)
+	return err
+}
+
+type secretRotationBody struct {
+	RotationPeriod int    `json:"rotationPeriod,omitempty"`
+	TriggerID      string `json:"triggerId,omitempty"`
+}
+
 type secretValueBody struct {
 	Value string `json:"value"`
 }

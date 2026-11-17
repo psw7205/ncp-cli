@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -68,6 +70,53 @@ func newSecret(app *App) *cobra.Command {
 					return err
 				}
 				return app.emit(c, d, func(w io.Writer) { renderSecret(w, d) })
+			}),
+
+		leaf(spec{line: "secret logs <name|id> [from] [to]", describe: "시크릿 이용 로그 — 기본 최근 7d, 시각은 ISO 8601 또는 24h·7d", min: 0, max: 3},
+			func(c *cobra.Command, args []string) error {
+				start, end, err := timeWindow(arg(args, 1), arg(args, 2), "7d", time.Now())
+				if err != nil {
+					return err
+				}
+				svc, err := app.secret()
+				if err != nil {
+					return err
+				}
+				id, err := svc.ResolveID(c.Context(), arg(args, 0))
+				if err != nil {
+					return err
+				}
+				logs, err := svc.Logs(c.Context(), id, start, end)
+				if err != nil {
+					return err
+				}
+				return app.emit(c, logs, func(w io.Writer) { renderSecretLogs(w, logs) })
+			}),
+
+		leaf(spec{line: "secret triggers", describe: "자동 교체 트리거(Cloud Functions) 목록과 연결된 시크릿 수", min: 0, max: 0},
+			func(c *cobra.Command, _ []string) error {
+				svc, err := app.secret()
+				if err != nil {
+					return err
+				}
+				triggers, err := svc.Triggers(c.Context())
+				if err != nil {
+					return err
+				}
+				return app.emit(c, triggers, func(w io.Writer) { renderSecretTriggers(w, triggers) })
+			}),
+
+		leaf(spec{line: "secret keys", describe: "보호 키로 지정할 수 있는 KMS 키 목록", min: 0, max: 0},
+			func(c *cobra.Command, _ []string) error {
+				svc, err := app.secret()
+				if err != nil {
+					return err
+				}
+				keys, err := svc.ProtectionKeys(c.Context())
+				if err != nil {
+					return err
+				}
+				return app.emit(c, keys, func(w io.Writer) { renderSecretKeys(w, keys) })
 			}),
 
 		leaf(spec{line: "secret value <name|id> [jsonKey]", describe: "ACTIVE 스테이지 값을 평문 출력 — 값을 노출하는 유일한 커맨드", min: 0, max: 2},
@@ -189,7 +238,171 @@ func newSecret(app *App) *cobra.Command {
 
 		transition(spec{line: "secret rm-cancel <name|id>", describe: "삭제 요청 취소 — DISABLE 로 복구 (ENABLE 아님)", min: 0, max: 1},
 			"cancel-deletion", secretRmCancelHint),
+
+		leaf(spec{line: "secret rotation-on <name|id> [days] [trigger]", describe: "자동 교체 설정 — 주기 1~730일(기본 90), 연결된 트리거가 없으면 트리거 필수", min: 0, max: 3},
+			func(c *cobra.Command, args []string) error { return runSecretRotationOn(app, c, args) }),
+
+		leaf(spec{line: "secret rotation-off <name|id>", describe: "자동 교체 해제", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				svc, err := app.secret()
+				if err != nil {
+					return err
+				}
+				ref := arg(args, 0)
+				id, err := svc.ResolveID(c.Context(), ref)
+				if err != nil {
+					return err
+				}
+				d, err := svc.DisableAutoRotation(c.Context(), id)
+				if err != nil {
+					return err
+				}
+				res := secretRotationResult{SecretID: id, AutoRotationYN: api.Str(d, "autoRotationYN")}
+				return app.emit(c, res, func(w io.Writer) { fmt.Fprintf(w, "%s 자동 교체 해제됨\n", ref) })
+			}),
+
+		leaf(spec{line: "secret rotation-cancel <name|id>", describe: "진행 중(ROTATING)인 교체 작업 취소", min: 0, max: 1},
+			func(c *cobra.Command, args []string) error {
+				svc, err := app.secret()
+				if err != nil {
+					return err
+				}
+				ref := arg(args, 0)
+				id, err := svc.ResolveID(c.Context(), ref)
+				if err != nil {
+					return err
+				}
+				if err := svc.CancelRotation(c.Context(), id); err != nil {
+					return err
+				}
+				return app.emit(c, secretRotationCancelResult{SecretID: id, Cancelled: true}, func(w io.Writer) {
+					fmt.Fprintf(w, "%s 교체 작업 취소됨\n", ref)
+					fmt.Fprintf(w, "상태 확인: ncp secret get %s\n", ref)
+				})
+			}),
 	)
+}
+
+// runSecretRotationOn — 트리거는 연결된 것이 없을 때만 필수다. 그 판정에 상세 조회가 필요해
+// 변이 전에 한 번 읽는다(문서상 조건부 필수).
+func runSecretRotationOn(app *App, c *cobra.Command, args []string) error {
+	days := 0
+	if s := arg(args, 1); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return fmt.Errorf("days 는 정수여야 한다: '%s'", s)
+		}
+		if err := api.AssertRotationPeriod(n); err != nil {
+			return err
+		}
+		days = n
+	}
+
+	svc, err := app.secret()
+	if err != nil {
+		return err
+	}
+	ref := arg(args, 0)
+	id, err := svc.ResolveID(c.Context(), ref)
+	if err != nil {
+		return err
+	}
+
+	triggerID := ""
+	if t := arg(args, 2); t != "" {
+		if triggerID, err = svc.ResolveTriggerID(c.Context(), t); err != nil {
+			return err
+		}
+	} else {
+		d, err := svc.Get(c.Context(), id)
+		if err != nil {
+			return err
+		}
+		if !api.Truthy(d, "trigger", "id") {
+			return fmt.Errorf("'%s' 에 연결된 트리거가 없다 — 트리거를 지정할 것: ncp secret rotation-on %s <days> <trigger>  (목록: ncp secret triggers)", ref, ref)
+		}
+	}
+
+	d, err := svc.EnableAutoRotation(c.Context(), id, days, triggerID)
+	if err != nil {
+		return err
+	}
+	res := secretRotationResult{
+		SecretID:           id,
+		AutoRotationYN:     api.Str(d, "autoRotationYN"),
+		AutoRotationPeriod: api.Str(d, "autoRotationPeriod"),
+		TriggerID:          api.Str(d, "trigger", "id"),
+		TriggerName:        api.Str(d, "trigger", "name"),
+	}
+	if api.Truthy(d, "nextRotationDate") {
+		res.NextRotationDate = tsISO(d, "nextRotationDate")
+	}
+	return app.emit(c, res, func(w io.Writer) { renderSecretRotationOn(w, ref, res) })
+}
+
+func renderSecretRotationOn(w io.Writer, ref string, res secretRotationResult) {
+	fmt.Fprintf(w, "%s 자동 교체 설정됨 — %s일 주기, 다음 교체 %s\n", ref, orDash(res.AutoRotationPeriod), orDash(res.NextRotationDate))
+	if res.TriggerID != "" {
+		fmt.Fprintf(w, "trigger %s (%s)\n", res.TriggerName, res.TriggerID)
+	}
+}
+
+type secretRotationResult struct {
+	SecretID           string `json:"secretId"`
+	AutoRotationYN     string `json:"autoRotationYN"`
+	AutoRotationPeriod string `json:"autoRotationPeriod,omitempty"`
+	NextRotationDate   string `json:"nextRotationDate,omitempty"`
+	TriggerID          string `json:"triggerId,omitempty"`
+	TriggerName        string `json:"triggerName,omitempty"`
+}
+
+type secretRotationCancelResult struct {
+	SecretID  string `json:"secretId"`
+	Cancelled bool   `json:"cancelled"`
+}
+
+// 로그의 message 는 같은 내용을 JSON 문자열로 한 번 더 담는다(교체 작업의 jobToken 포함). jobToken 은
+// 교체 콜백 API 의 경로 인자일 뿐 서명 키 없이는 쓸 수 없고, 문서가 그 출처로 이 API 를 가리킨다.
+// 사람 출력은 구조화된 data 만 쓴다.
+func renderSecretLogs(w io.Writer, logs []map[string]any) {
+	if len(logs) == 0 {
+		fmt.Fprintln(w, "(로그 없음)")
+		return
+	}
+	for _, l := range logs {
+		fmt.Fprintf(w, "%s %s %s by %s %s\n",
+			api.Str(l, "timestamp"), api.Str(l, "data", "api", "action"), api.Str(l, "data", "api", "result"),
+			dash(l, "data", "requestor", "requestType"), dash(l, "data", "requestor", "ip"))
+	}
+}
+
+func renderSecretTriggers(w io.Writer, triggers []map[string]any) {
+	if len(triggers) == 0 {
+		fmt.Fprintln(w, "(트리거 없음 — 자동 교체에는 Cloud Functions 트리거가 필요하다)")
+		return
+	}
+	for _, t := range triggers {
+		var actions []string
+		for _, a := range api.Objs(t, "actionList") {
+			actions = append(actions, api.Str(a, "name"))
+		}
+		fmt.Fprintf(w, "%s id=%s %s/%s linked=%d actions=%s\n",
+			api.Str(t, "name"), api.Str(t, "id"), api.Str(t, "platform"), api.Str(t, "region"),
+			len(api.Arr(t, "linkedSecretList")), orDash(strings.Join(actions, ",")))
+	}
+}
+
+// 기본 키(keyId 0)는 keyStatus·keyType·keyTag 를 빈 문자열로 준다(실호출 확인).
+func renderSecretKeys(w io.Writer, keys []map[string]any) {
+	if len(keys) == 0 {
+		fmt.Fprintln(w, "(키 없음)")
+		return
+	}
+	for _, k := range keys {
+		fmt.Fprintf(w, "%s [%s] %s boundary=%s keyId=%s tag=%s\n",
+			api.Str(k, "keyName"), orDash(api.Str(k, "keyStatus")), orDash(api.Str(k, "keyType")),
+			orDash(api.Str(k, "kmsBoundaryType")), api.Str(k, "keyId"), orDash(api.Str(k, "keyTag")))
+	}
 }
 
 // 상태 기계가 비대칭이다 — cancel-deletion 은 ENABLE 이 아니라 DISABLE 로 복구한다.

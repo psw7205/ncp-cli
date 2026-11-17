@@ -111,8 +111,8 @@ edge-delete	edge	implemented	edge rm	요청 형태만 테스트로 고정. 실�
 edge-deletecertificate	edge	not-implemented		
 edge-deletecertificateslotid	edge	not-implemented		
 edge-edit	edge	not-implemented		
-edge-getcertificate	edge	not-implemented		
-edge-getcertificatelist	edge	not-implemented		
+edge-getcertificate	edge	implemented	edge cert	실호출 확인. 연결 엣지를 전 페이지 합친다. 없는 slotId 는 403 + code 0032. 개인키·비밀 필드는 응답에 없다
+edge-getcertificatelist	edge	implemented	edge certs	실호출 확인. offset 50 초과는 에러 없이 50 으로 깎이고 pageNo=0 도 첫 페이지다. 개인키·비밀 필드는 응답에 없다
 edge-information	edge	implemented	edge get / edge sign	문서 URI 는 단수형 /api/v1/cdn-edge/{edgeId} 인데 실제로는 404 다. 구현은 복수형 /api/v1/cdn-edges/{edgeId} — 실호출로 확인했다. edge sign 도 tokenKey 대조를 위해 이 API 를 읽는다
 edge-listing	edge	implemented	edge list	프로필을 생략하면 전체 프로필을 훑는다
 edge-postcertificate	edge	not-implemented		
@@ -386,26 +386,26 @@ profile-rename	edge	not-implemented
 purge-request	edge	implemented	edge purge	요청 형태만 테스트로 고정. 실호출 미검증 — 실제로 캐시를 비운다. purgeType 은 대상 형식에서 판별한다
 purge-request-info	edge	implemented	edge purge-status	
 secretmanager-add-pending-stage	secret	out-of-scope		교체 Cloud Function 이 jobToken 으로 호출하는 콜백이다. 운영자 CLI 가 부를 API 가 아니다
-secretmanager-cancel-rotation-job	secret	not-implemented		
+secretmanager-cancel-rotation-job	secret	implemented	secret rotation-cancel	URI 는 /cancel-rotation 이다(job 없음). 요청 형태만 테스트로 고정. 실호출 미검증
 secretmanager-cancelsecretdeletion	secret	implemented	secret rm-cancel	ENABLE 이 아니라 DISABLE 로 복구된다
 secretmanager-complete-rotation-job	secret	out-of-scope		교체 Cloud Function 콜백
 secretmanager-createsecret	secret	partial	secret create	BASIC / autoRotationYN=N / protectionKeyType=DEFAULT / kmsBoundaryType=ISOLATED 고정. 자동 교체·사용자 관리 키는 트리거와 KMS 키 선행 준비가 필요해 범위 밖
 secretmanager-delete-rotation-trigger	secret	not-implemented		
 secretmanager-deletesecret	secret	not-implemented		
-secretmanager-disable-auto-rotation	secret	not-implemented		
+secretmanager-disable-auto-rotation	secret	implemented	secret rotation-off	요청 형태만 테스트로 고정. 실호출 미검증
 secretmanager-disablesecret	secret	implemented	secret disable	
-secretmanager-enable-auto-rotation	secret	not-implemented		
+secretmanager-enable-auto-rotation	secret	implemented	secret rotation-on	요청 형태만 테스트로 고정. 실호출 미검증. triggerId 는 연결된 트리거가 없을 때 필수라 상세 조회로 먼저 확인한다
 secretmanager-enablesecret	secret	implemented	secret enable	
 secretmanager-execute-rotation-job	secret	not-implemented		
 secretmanager-fail-rotation-job	secret	out-of-scope		교체 Cloud Function 콜백
 secretmanager-generate-random-secret	secret	out-of-scope		교체 Cloud Function 콜백
-secretmanager-getprotectionkeylist	secret	not-implemented		
+secretmanager-getprotectionkeylist	secret	implemented	secret keys	실호출 확인. keyId 는 문서의 String 이 아니라 숫자로 오고, 기본 키(keyId 0)는 keyStatus·keyType·keyTag 가 빈 문자열이다
 secretmanager-getsecretdetail	secret	implemented	secret get	
 secretmanager-getsecretlist	secret	implemented	secret list	이름→secretId 해석도 이 API 를 훑는다. 문서 예시의 pageNo=0 은 400 이라 1-base 로 호출한다
-secretmanager-getsecretlogs	secret	not-implemented		
-secretmanager-getsecretstagevalue	secret	not-implemented		
+secretmanager-getsecretlogs	secret	implemented	secret logs	실물 응답 미확인 — 실계정에 시크릿이 없다. 경로만 실호출로 확인(없는 시크릿 501001, 없는 경로 300). 페이지 필드가 목록과 다르다(result / totalPage). 시각은 ms
+secretmanager-getsecretstagevalue	secret	out-of-scope		스테이지 값을 평문으로 노출한다. 값을 노출하는 커맨드는 secret value(ACTIVE) 하나로 둔다
 secretmanager-getsecretvalue	secret	implemented	secret value	ACTIVE 스테이지만 출력한다. 값을 노출하는 유일한 커맨드
-secretmanager-gettriggerlist	secret	not-implemented		
+secretmanager-gettriggerlist	secret	implemented	secret triggers	실호출 확인 — 실계정은 트리거 0개라 원소 형태는 문서 기준
 secretmanager-requestsecretdeletion	secret	implemented	secret rm	
 secretmanager-retry-rotation-job	secret	not-implemented		
 secretmanager-rollback-rotation-job	secret	not-implemented		

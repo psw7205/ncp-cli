@@ -97,9 +97,12 @@ printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-
 ./ncp pg user-set prod-pg app_rw replication=off  # 준 항목만 바꾼다
 ./ncp secret list                               # 시크릿 목록 (값 미노출)
 ./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만
+./ncp secret logs db-cred 30d                   # 이용 로그 (기간은 ISO 8601 또는 24h·7d)
+./ncp secret rotation-on db-cred 30 rotator     # 자동 교체 — 연결된 트리거가 없으면 트리거 필수 (ncp secret triggers)
 ./ncp edge purge cdn '/static/*.png'            # 유형을 대상 형식에서 판별
 ./ncp edge sign cdn '/img/*' 600                # 서명 URL 토큰
 ./ncp edge stats cdn 7d                         # 요청·트래픽·오프로드 (기간은 ISO 8601 또는 24h·7d)
+./ncp edge cert 69                              # 인증서 SAN·일련 번호·연결된 엣지 (slotId 는 ncp edge certs)
 ./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
 ./ncp subaccount policy-validate policy.json    # 생성 전 확인 — 유효하지 않으면 exit 1
 ./ncp subaccount policy-create policy.json      # 본문은 createpolicy 요청 바디 JSON ('-' 는 stdin)

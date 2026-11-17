@@ -367,3 +367,86 @@ func TestEdgeStatsByIDReadsProfileFromDetail(t *testing.T) {
 	}
 	h.wantTails("GET /api/v1/cdn-edges/1001", "GET /api/v1/statistics/501/1001?dateFrom=a&dateTo=b")
 }
+
+// ── 인증서 ──────────────────────────────────────────────────────────────────
+
+func certPage(totalCount int, content ...any) stub {
+	if content == nil {
+		content = []any{}
+	}
+	return edgeEnvelope(map[string]any{
+		"content":  content,
+		"pageable": map[string]any{"pageNo": 1, "offset": 50, "totalCount": totalCount},
+	})
+}
+
+// offset 은 50 을 넘기면 서버가 조용히 50 으로 깎는다. 누적이 totalCount 에 닿을 때까지 넘긴다.
+func TestEdgeCertificatesPaginates(t *testing.T) {
+	h := newHarness(t,
+		certPage(2, map[string]any{"slotId": 1}),
+		certPage(2, map[string]any{"slotId": 2}),
+	)
+	got, err := h.edge().Certificates(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /api/v1/certificate/provisioning?pageNo=1&offset=50",
+		"GET /api/v1/certificate/provisioning?pageNo=2&offset=50",
+	)
+	if len(got) != 2 || Str(got[1], "slotId") != "2" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// totalCount 를 믿고 도는 루프의 안전벨트 — 빈 페이지면 멈춘다.
+func TestEdgeCertificatesStopsOnEmptyPage(t *testing.T) {
+	h := newHarness(t, certPage(5, map[string]any{"slotId": 1}), certPage(5))
+	got, err := h.edge().Certificates(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.calls) != 2 || len(got) != 1 {
+		t.Fatalf("요청 %d개, 인증서 %d개", len(h.calls), len(got))
+	}
+}
+
+// 연결 엣지는 상세 응답 안에서 페이징한다. 페이지를 합쳐 linkedEdges.content 하나로 준다.
+func TestEdgeCertificateMergesLinkedEdgePages(t *testing.T) {
+	detail := func(edge string) stub {
+		return edgeEnvelope(map[string]any{
+			"slotId":       7,
+			"certificates": []any{map[string]any{"commonName": "cdn.example.com"}},
+			"linkedEdges": map[string]any{
+				"content":  []any{map[string]any{"edgeName": edge}},
+				"pageable": map[string]any{"pageNo": 1, "offset": 50, "totalCount": 2},
+			},
+		})
+	}
+	h := newHarness(t, detail("a"), detail("b"))
+
+	got, err := h.edge().Certificate(t.Context(), "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wantTails(
+		"GET /api/v1/certificate/provisioning/7?pageNo=1&offset=50",
+		"GET /api/v1/certificate/provisioning/7?pageNo=2&offset=50",
+	)
+	edges := Objs(got, "linkedEdges", "content")
+	if len(edges) != 2 || Str(edges[1], "edgeName") != "b" {
+		t.Fatalf("linkedEdges = %v", Obj(got, "linkedEdges"))
+	}
+	if Str(got, "certificates") == "" || Str(got, "linkedEdges", "pageable", "totalCount") != "2" {
+		t.Errorf("다른 필드가 사라졌다: %v", got)
+	}
+}
+
+// 서비스 고유 실패가 4xx 로 온다(없는 슬롯은 403 + code 0032 — 실호출 확인). HTTP 검사를 먼저 하면
+// 'HTTP 403 — <원문>' 으로 뭉개진다.
+func TestEdgeRejects4xxWithServiceCode(t *testing.T) {
+	h := newHarness(t, rawStub(403, `{"code":"0032","message":"not found","status":403}`))
+
+	_, err := h.edge().Certificate(t.Context(), "9")
+	wantErr(t, err, "API error — 0032 not found")
+}

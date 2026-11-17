@@ -102,7 +102,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 |---|---|---|
 | VPC · Server (ACG · NIC 포함) · Cloud DB for PostgreSQL | `{action}Response.{resource}List` | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Secret Manager | `{ code, data }` → `data ?? {}` | 없음 |
-| Global Edge | `{ code, message, result }` | `code != "0000"` |
+| Global Edge | `{ code, message, result }` | `code != "0000"` (없는 인증서 슬롯은 403 으로 온다 — **HTTP 검사보다 먼저**) |
 | Sub Account | 래퍼 없음. 목록 `{ page, items, isLast }`, 키 조회는 배열. 정책·그룹 연결 변이는 대상별 `[{ success, id, name }]` 배열. 정책 삭제는 빈 본문 200 | `errorCode` 존재(**HTTP 검사보다 먼저**), `success == false`(배열이면 원소마다) — 정책 유효성 확인만 예외로, `success: false` 가 확인 결과다 |
 | NKS | 리소스 키 하나짜리 객체. addon 상세·IP ACL·OIDC 는 래퍼 없는 객체, 버전·서버 이미지·서버 스펙 조회는 맨몸 배열. 없는 access entry 는 404 가 아니라 200 + `{"accessEntry":{}}` | 없음 |
 | Billing | `{action}Response.{resource}List` (VPC 와 같다) | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
@@ -118,6 +118,8 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | 서비스 | 첫 페이지 | 종료 판정 |
 |---|---|---|
 | Secret Manager | `pageNo=1` | `pageNo >= totalPageNo` |
+| Secret Manager 로그 | `pageNo=1` (`pageSize=100`). 문서상 필드가 목록과 다르다 — `result` / `totalPage` (실물 미확인) | 짧은 페이지 또는 `pageNo >= totalPage` |
+| Global Edge 인증서 · 인증서의 연결 엣지 | `pageNo=1` (`offset=50`). `pageNo=0` 도 첫 페이지고, 50 을 넘는 `offset` 은 에러 없이 50 으로 깎인다 | 빈 페이지 또는 누적 `>= pageable.totalCount` |
 | Sub Account | `page=0` (`size=100`) | `isLast != false` |
 | Billing | `pageNo=1` (`pageSize=1000`, 0 은 906) | 빈 페이지 또는 누적 `>= totalRows` |
 | Cloud Insight 이벤트 | 바디 `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 누적 `>= totalRecords` |
