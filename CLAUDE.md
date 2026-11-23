@@ -4,8 +4,9 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 
 ## 설계 원칙
 
-- **서명은 한 곳에만 존재한다.** `internal/api/sign.go` 의 `Sign()` 과 `client.go` 의
-  `Request()` 가 유일한 구현이다. 서비스 모듈이 늘어도 이 두 파일은 늘지 않는다.
+- **서명은 체계마다 한 곳에만 존재한다.** apigw 의 signature v2 는 `internal/api/sign.go` 의
+  `Sign()` 과 `client.go` 의 `Request()`, Object Storage 의 SigV4 는 `sigv4.go` 의 `signV4()` 와
+  `objectstorage.go` 의 `do()` 가 유일한 구현이다. 서비스 모듈이 늘어도 이 파일들은 늘지 않는다.
   서비스에서 HMAC을 다시 구현하면 리뷰에서 반려한다.
 - **`pathWithQuery` 는 쪼개지 않는다.** 서명 입력과 요청 URL이 같은 문자열 하나에서 나와야 한다
   (근거: `docs/auth.md` §함정 1, `internal/api/sign_test.go`).
@@ -36,7 +37,11 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 ## 하지 말 것
 
 - Object Storage를 `internal/api/client.go` 로 호출하려는 시도 — apigw가 아니라 S3 호환이라
-  서명 체계가 다르다
+  서명 체계가 다르다. `objectstorage.go` 의 `do()` 를 쓴다
+- SigV4 경로에 `encodeURIComponent()` 쓰기 — 비예약 문자 집합이 달라 `!*'()` 가 든 키만
+  `SignatureDoesNotMatch` 가 된다. `sigv4.go` 의 `uriEncode()` 를 쓴다
+- Object Storage 에 NCP 문서에 없는 S3 동작 끼우기 — virtual-host URL, `x-amz-checksum-*`, 길이 모르는
+  chunked 본문, 응답 `Date` 로 시계 보정(NCP 가 1970년 Date 를 싣는다). 근거는 `docs/auth.md` §S3
 - `url.Values.Encode()` / `url.URL.Query()` 를 서명 경로에 끼우기 — **키를 알파벳 정렬하고 값을
   재인코딩한다.** 전량 401이 되고 증상이 자격증명 오류와 구분되지 않는다
 - `url.QueryEscape` / `url.PathEscape` 로 쿼리 값 인코딩 — 전자는 공백을 `+` 로, 후자는 `&` 를
@@ -60,10 +65,13 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 - 페이지네이션 규약 복사 — Secret Manager 는 `pageNo` 1-base, Sub Account 는 `page` 0-base 다.
   종료 판정도 서비스마다 다르다 (`docs/auth.md` §페이지네이션)
 - 커맨드에서 stdout 에 직접 쓰기 — 출력 분기는 `internal/output` 의 `Emit` 한 곳뿐이다.
-  우회하면 `--json` stdout 에 사람용 텍스트가 섞여 파서가 깨진다
+  우회하면 `--json` stdout 에 사람용 텍스트가 섞여 파서가 깨진다. 예외는 `object get <b> <k> -`
+  하나다 — 오브젝트 원문 스트림이라 `Emit` 에 담을 수 없고, `--json` 과 함께 쓰면 거부한다
 - 응답 원문을 `--json` 페이로드로 그대로 흘리기 — 사람 출력이 감춘 비밀이 되살아난다.
   Global Edge 상세 조회는 `edgeAuth.tokenKey`(서명 URL 위조 키)를 평문으로 주고, Secret Manager
-  변이 응답은 값을 되돌려준다. `internal/api/edge.go` 의 `WithoutTokenKey()` 를 따른다
+  변이 응답은 값을 되돌려준다. Cloud Functions 상세 조회는 기본 파라미터 값·`exec.code`·GitHub
+  `accessToken` 을 준다. `internal/api/edge.go` 의 `WithoutTokenKey()`,
+  `functions.go` 의 `WithoutFunctionSecrets()` 를 따른다
 - 한글이 섞인 문자열에 `%-Ns` 패딩 — 바이트를 세므로 정렬이 어긋난다.
   패딩 대상 키는 전부 ASCII 로 유지한다
 - `cobra.EnableCommandSorting` 을 되살리기 — 커맨드 **등록 순서**가 usage 트리와

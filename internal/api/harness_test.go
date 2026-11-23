@@ -98,6 +98,7 @@ func (h *harness) billing() *Billing          { return &Billing{c: h.c, host: h.
 func (h *harness) insight() *Insight          { return &Insight{c: h.c, host: h.srv.URL} }
 func (h *harness) logs(region string) *Logs   { return &Logs{c: h.c, host: h.srv.URL, region: region} }
 func (h *harness) pg(region string) *PG       { return &PG{c: h.c, host: h.srv.URL, region: region} }
+func (h *harness) functions() *Functions      { return &Functions{c: h.c, host: h.srv.URL} }
 
 // tails 는 기록된 요청을 "METHOD path" 목록으로 준다.
 func (h *harness) tails() []string {

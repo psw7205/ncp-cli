@@ -36,11 +36,11 @@ func TestUsageTree(t *testing.T) {
 			services++
 		}
 	}
-	if services != 11 {
-		t.Errorf("서비스 %d개, 기대 11개", services)
+	if services != 13 {
+		t.Errorf("서비스 %d개, 기대 13개", services)
 	}
-	if commands != 149 {
-		t.Errorf("커맨드 %d개, 기대 149개", commands)
+	if commands != 169 {
+		t.Errorf("커맨드 %d개, 기대 169개", commands)
 	}
 
 	for _, want := range []string{

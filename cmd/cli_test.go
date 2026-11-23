@@ -216,3 +216,46 @@ func TestStdinRegularFileIsRead(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+// 런타임 파라미터는 JSON 객체여야 한다. 서버는 배열·문자열을 80316 으로 거부하는데 원인이 안 보인다.
+func TestInvokeParamsRequiresObject(t *testing.T) {
+	root := newRoot()
+	for _, in := range []string{`[1]`, `"x"`, `null`, `{bad`} {
+		if _, err := invokeParams(root, in); err == nil || !strings.Contains(err.Error(), "JSON 객체") {
+			t.Errorf("invokeParams(%q) err = %v", in, err)
+		}
+	}
+	got, err := invokeParams(root, `{"a":1}`)
+	if err != nil || string(got) != `{"a":1}` {
+		t.Fatalf("got %s, %v", got, err)
+	}
+}
+
+// 오브젝트 원문 스트림과 JSON 페이로드가 stdout 에서 섞이면 둘 다 깨진다. 왕복 전에 막는다.
+func TestObjectGetStdoutRejectsJSON(t *testing.T) {
+	isolate(t)
+	withKeys(t)
+	r := execute(t, nil, "--json", "object", "get", "logs", "a.txt", "-")
+	r.wantErr(t, "--json 과 함께 쓸 수 없다")
+	if r.stdout != "" {
+		t.Errorf("stdout = %q", r.stdout)
+	}
+}
+
+// `"$KEY"` 가 비면 빈 문자열이 들어온다. 그대로 path 에 넣으면 상위 리소스(버킷 루트·패키지 목록)를
+// 부르게 되므로 왕복 전에 usage 로 끊는다.
+func TestRejectsEmptyRequiredArgs(t *testing.T) {
+	isolate(t)
+	withKeys(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"object", "rm", "logs", ""}, "usage: ncp object rm <bucket> <key>"},
+		{[]string{"functions", "package", ""}, "usage: ncp functions package <name>"},
+		{[]string{"functions", "activation", "handler", ""}, "usage: ncp functions activation <[package/]action> <activationId>"},
+	} {
+		r := execute(t, nil, tc.args...)
+		r.wantErr(t, tc.want)
+	}
+}

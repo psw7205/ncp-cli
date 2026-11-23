@@ -1641,3 +1641,148 @@ func TestRenderLogsCapacityAndExport(t *testing.T) {
 		"2025-09-09 02:00:18 [Complete] Auto logs/CLA/AutoExport/2025/09/08/ files=51 errors=0 jobId=j1")
 	wantLines(t, render(func(w *bytes.Buffer) { renderLogsExportHistory(w, nil) }), "(내보내기 이력 없음)")
 }
+
+// 실제 응답은 vpc 를 배열로, 코드는 파일 이름·크기로 준다 — 문서의 객체 표기와 다르다.
+func TestRenderFunctionsAction(t *testing.T) {
+	d := obj(t, `{"name":"handler","path":"ns","description":"","type":"basic",
+		"exec":{"binary":true,"kind":"nodejs:22","main":"main"},
+		"limits":{"memory":256,"timeout":60000},"web":false,"resourceId":"UIx11",
+		"vpc":[{"vpcNo":131974,"subnetNo":286259}],
+		"sourceCodeBytes":4024,"sourceCodeFileName":"handler_source.zip",
+		"parameterKeys":["API_URL","DB_PASSWORD"]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsAction(w, d) }),
+		"name         handler",
+		"path         ns",
+		"description  ",
+		"kind         nodejs:22",
+		"main         main",
+		"binary       Y",
+		"limits       memory=256MB timeout=60000ms",
+		"web          N",
+		"vpc          vpcNo=131974 subnetNo=286259",
+		"resourceId   UIx11",
+		"code         handler_source.zip (4024 bytes)",
+		"parameters   API_URL, DB_PASSWORD",
+	)
+}
+
+func TestRenderFunctionsTrigger(t *testing.T) {
+	d := obj(t, `{"name":"log-created","type":"object_storage","description":"","resourceId":"JGOy2",
+		"actions":["handler"],
+		"execOption":[{"key":"objectStorageLink","value":[{"bucketName":"logs","eventRuleName":"created"}]},
+			{"key":"cronOption","value":"*/5 * * * *"}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsTrigger(w, d) }),
+		"name         log-created",
+		"type         object_storage",
+		"description  ",
+		"resourceId   JGOy2",
+		"actions      handler",
+		`option       objectStorageLink=[{"bucketName":"logs","eventRuleName":"created"}]`,
+		"option       cronOption=*/5 * * * *",
+	)
+}
+
+// 전역 실행 이력 원소에는 액션 이름·시각이 없다. 한 페이지만 받으므로 전체 건수를 같이 보인다.
+func TestRenderFunctionsActivations(t *testing.T) {
+	d := obj(t, `{"activations":[{"activationId":"ae81","duration":365,"status":"success"}],"totalCount":5219}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsActivations(w, d) }),
+		"ae81 [success] 365ms",
+		"(최근 1건 / 전체 5219건)",
+	)
+}
+
+// 서버 대기 시간 안에 끝나지 않으면 activationId 만 온다. 실패가 아니라 진행 중이다.
+func TestRenderFunctionsInvokeStillRunning(t *testing.T) {
+	d := obj(t, `{"activationId":"ae81"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsInvoke(w, api.ActionRef{Package: "tools", Name: "run"}, d) }),
+		"실행 중 — activationId ae81",
+		"결과 확인: ncp functions activation tools/run ae81",
+	)
+}
+
+func TestRenderFunctionsActivation(t *testing.T) {
+	d := obj(t, `{"activationId":"ae81","duration":365,"start":1795423374922,"end":1795423375287,
+		"name":"handler","logs":["line1\nfake"],
+		"response":{"result":{"ok":true},"status":"success","success":true}}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsActivation(w, d) }),
+		"activationId ae81",
+		"name         handler",
+		"status       success",
+		"success      Y",
+		"duration     365ms",
+		"start        2026-11-23T08:42:54.922Z",
+		"end          2026-11-23T08:42:55.287Z",
+		`result       {"ok":true}`,
+		"logs",
+		`  line1\nfake`,
+	)
+}
+
+// 잘린 목록은 다음 페이지 명령을 그대로 복사해 쓸 수 있어야 한다 — 공백이 든 prefix 와 빈 prefix 포함.
+func TestRenderObjectList(t *testing.T) {
+	d := obj(t, `{"IsTruncated":"true","NextMarker":"HC Office/b.txt",
+		"CommonPrefixes":[{"Prefix":"HC Office/sub/"}],
+		"Contents":[{"Key":"HC Office/a.txt","LastModified":"2026-06-21T09:46:16.131Z","Size":"38597"}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderObjectList(w, "logs", "HC Office/", d) }),
+		"                                    PRE  HC Office/sub/",
+		"2026-06-21T09:46:16.131Z         38,597  HC Office/a.txt",
+		"(1000개까지 — 다음 페이지: ncp object ls logs 'HC Office/' 'HC Office/b.txt')",
+	)
+	wantLines(t, render(func(w *bytes.Buffer) {
+		renderObjectList(w, "logs", "", obj(t, `{"IsTruncated":"true","NextMarker":"k","Contents":[{"Key":"k","Size":"1"}]}`))
+	})[1:], "(1000개까지 — 다음 페이지: ncp object ls logs '' k)")
+}
+
+func TestRenderObjectStat(t *testing.T) {
+	h := obj(t, `{"content-length":"38597","content-type":"text/plain","etag":"\"f886\"",
+		"last-modified":"Sun, 21 Jun 2026 09:46:16 GMT","x-amz-meta-z":"2","x-amz-meta-a":"1\nx","x-amz-request-id":"r"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderObjectStat(w, h) }),
+		"size          38,597 bytes",
+		"type          text/plain",
+		"etag          f886",
+		"lastModified  Sun, 21 Jun 2026 09:46:16 GMT",
+		`meta          a=1\nx`,
+		"meta          z=2",
+	)
+}
+
+// 공개 여부는 Group grantee 의 URI 로만 보인다.
+func TestRenderObjectACL(t *testing.T) {
+	d := obj(t, `{"Owner":{"ID":"ncp-1-0"},"AccessControlList":{"Grant":[
+		{"Grantee":{"@type":"Group","URI":"http://acs.amazonaws.com/groups/global/AllUsers"},"Permission":"READ"},
+		{"Grantee":{"@type":"CanonicalUser","ID":"ncp-1-0"},"Permission":"FULL_CONTROL"}]}}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderObjectACL(w, d) }),
+		"owner  ncp-1-0",
+		"READ          Group          http://acs.amazonaws.com/groups/global/AllUsers",
+		"FULL_CONTROL  CanonicalUser  ncp-1-0",
+	)
+}
+
+func TestRenderObjectCORS(t *testing.T) {
+	r := obj(t, `{"AllowedOrigin":["https://*.example.com"],"AllowedMethod":["PUT","GET"],"AllowedHeader":["*"],"MaxAgeSeconds":"3000"}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderObjectCORS(w, []map[string]any{r}) }),
+		"origins=https://*.example.com methods=PUT,GET headers=* maxAge=3000",
+	)
+}
+
+func TestObjectContentType(t *testing.T) {
+	for key, want := range map[string]string{
+		"a/b.json": "application/json",
+		"a/b.txt":  "text/plain; charset=utf-8",
+		"a/noext":  "application/octet-stream",
+		"a.zzqx":   "application/octet-stream",
+	} {
+		if got := objectContentType(key); got != want {
+			t.Errorf("objectContentType(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

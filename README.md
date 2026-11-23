@@ -8,6 +8,8 @@ NAVER Cloud Platform API를 다루기 위한 **서명 계층 · CLI · 사용법
 
 NCP는 서비스가 달라도 `*.apigw.ntruss.com` 계열이면 인증 규약이 동일하다. 그 한 벌을
 `internal/api/sign.go` · `client.go`에 두고, 서비스 모듈은 host와 path만 다르게 준다.
+Object Storage 는 S3 호환 API 라 AWS SigV4 를 `internal/api/sigv4.go` 에 따로 둔다 — AWS SDK 없이
+stdlib 로, NCP 가 문서화한 오퍼레이션만 부른다.
 
 ## 설치
 
@@ -42,7 +44,7 @@ cp .env.example .env       # NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY 입력
 |---|---|---|---|
 | `NCLOUD_ACCESS_KEY` | O | – | 모든 요청 서명 |
 | `NCLOUD_SECRET_KEY` | O | – | 모든 요청 서명 |
-| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks`·`logs` base path |
+| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks`·`logs` base path, `functions`·`object` host |
 | `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` | `secret` host + base path |
 | `GLOBAL_EDGE_SECRET_KEY` | `edge sign` 만 | – | 서명 URL 토큰 HMAC 키 |
 | `NCP_ENV_FILE` | | – | 설정 파일 경로 명시 지정 |
@@ -59,6 +61,9 @@ cp .env.example .env       # NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY 입력
 HmacSHA256("{METHOD} {path+query}\n{timestamp}\n{accessKey}") → base64
 헤더  x-ncp-apigw-timestamp / x-ncp-iam-access-key / x-ncp-apigw-signature-v2
 ```
+
+Object Storage 는 같은 키로 AWS SigV4 서명을 한다(`Authorization: AWS4-HMAC-SHA256 …`). NCP 문서에
+없는 S3 요청 형태(체크섬 헤더, chunked 본문 등)를 보내지 않는 이유는 [`docs/auth.md`](docs/auth.md) §S3.
 
 규약과 함정은 [`docs/auth.md`](docs/auth.md) — 새 서비스를 붙이기 전에 읽을 것.
 
@@ -77,7 +82,8 @@ printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv�
 
 `--json` 페이로드는 조회 계열은 언랩된 응답 그대로, 변이 계열은 식별 필드만 담은 객체다. 사람용
 출력이 감추는 값(엣지의 `tokenKey`, 시크릿의 암호화된 값, 서브 계정의 자동 생성 비밀번호,
-로그 수집 에이전트의 `configKey`, 시크릿 교체 작업의 `jobToken`)은 `--json` 에도 실리지 않는다.
+로그 수집 에이전트의 `configKey`, 시크릿 교체 작업의 `jobToken`, Cloud Functions 의 기본 파라미터 값·
+액션 코드·GitHub 액세스 토큰)은 `--json` 에도 실리지 않는다.
 
 ## 커맨드 예시
 
@@ -120,6 +126,12 @@ printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-
 ./ncp logs search q=error type=cdb_postgresql limit=50
 ./ncp logs servers nks                          # 로그 수집 대상과 수집 설정 상태 (server|baremetal|nks)
 ./ncp logs capacity                             # 요금제·보관 기간·저장 용량 사용량
+./ncp functions actions                         # 모든 패키지의 액션 (기본 파라미터는 키 이름만)
+./ncp functions activations my-pkg/handler      # 최근 실행 이력 50건 (패키지 없는 액션은 이름만)
+echo '{"name":"x"}' | ./ncp functions invoke handler -   # 25초 안에 안 끝나면 activationId 만 온다
+./ncp object ls my-bucket logs/2026/            # prefix 아래 한 단계 — 잘리면 끝 줄에 다음 페이지 명령
+./ncp object get my-bucket logs/a.txt .         # 디렉터리를 주면 키의 파일 이름으로 받는다 ('-' 는 stdout)
+tar czf - dist | ./ncp object put my-bucket dist.tgz -   # stdin 업로드 (같은 키는 덮어쓴다)
 ```
 
 전체 목록은 `./ncp`.
@@ -133,6 +145,8 @@ printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-
 | `cmd/<service>.go` | 커맨드 정의, 인자 검증, 사람용 렌더링 |
 | `internal/api/client.go` | HTTP 요청. **서비스가 늘어도 여기는 안 늘어난다** |
 | `internal/api/sign.go` | signature v2 서명 + `encodeURIComponent` |
+| `internal/api/sigv4.go` | Object Storage 용 AWS SigV4 서명 + `uriEncode` |
+| `internal/api/objectstorage.go` | Object Storage 요청·XML 변환·에러 번역 (`client.go` 를 거치지 않는다) |
 | `internal/api/errors.go` | apigw 공통 error 봉투와 HTTP 실패 문장 |
 | `internal/api/resolve.go` | 이름→ID 해석의 0개·다중 판정 |
 | `internal/api/<service>.go` | 서비스별 host·path·봉투 언랩 |

@@ -28,6 +28,48 @@ analytics-cloudloganalytics-getserverlist-vpc-server	logs	implemented	logs serve
 analytics-cloudloganalytics-getserverlist-vpc-ses	logs	not-implemented		문서 응답 예시에 수집 상태 필드가 없는 리소스 목록이다(실계정 0건이라 실물 원소 미확인) — logs servers 는 수집 상태가 있는 server·baremetal·nks 만 묶는다
 analytics-cloudloganalytics-searchlogs	logs	implemented	logs search, logs count	시각은 ms 문자열이어야 한다 — 초로 보내면 에러 없이 0건(실호출 확인). logs count 는 chartData 를 쓴다
 analytics-cloudloganalytics-setexportconfig	logs	not-implemented		
+compute-cloudfunctions-deleteaction	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-deletepackage	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-deletetrigger	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-deletetriggerlinkaction	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getaction	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getactionactivationdetail	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getactionactiviation	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getactionlist	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getactivationlist	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getpackage	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-getpackagelist	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-gettrigger	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-gettriggeractivation	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-gettriggeractivationdetail	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-gettriggerlist	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-postaction	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-posttrigger	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-posttriggerlinkaction	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-putaction	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-putpackage	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-puttrigger	functions	out-of-scope		v2.0(/api/v2) 문서 — 같은 기능의 v2.1(/ncf/api/v2)만 구현한다
+compute-cloudfunctions-v2-deleteaction	functions	not-implemented		
+compute-cloudfunctions-v2-deletepackage	functions	not-implemented		
+compute-cloudfunctions-v2-deletetrigger	functions	not-implemented		
+compute-cloudfunctions-v2-deletetriggerlinkaction	functions	not-implemented		
+compute-cloudfunctions-v2-getaction	functions	implemented	functions action	실물은 vpc 가 객체가 아니라 배열이고 문서에 없는 sourceCodeBytes·sourceCodeFileName 이 온다(실측). exec.code 를 빼고 parameters 는 키 이름만 내보낸다
+compute-cloudfunctions-v2-getactionactivationdetail	functions	implemented	functions activation	
+compute-cloudfunctions-v2-getactionactivationlist	functions	implemented	functions activations	최신순 첫 페이지(pageSize=50)만 받는다
+compute-cloudfunctions-v2-getactionlist	functions	implemented	functions actions	문서의 응답 표는 content.action 이지만 실물은 예시대로 content.actions 다(실측). package 생략 시 '-' 와 모든 패키지를 훑는다
+compute-cloudfunctions-v2-getactivationlist	functions	implemented	functions activations	최신순 첫 페이지(pageSize=50)만 받는다. 원소에 액션 이름이 없다(실측)
+compute-cloudfunctions-v2-getpackage	functions	implemented	functions package	기본 파라미터 값은 키 이름(parameterKeys)으로 바꿔 내보낸다. 패키지가 있는 계정에서 실호출하지 못했다 — 목록은 빈 배열(실측)
+compute-cloudfunctions-v2-getpackagelist	functions	implemented	functions packages	
+compute-cloudfunctions-v2-gettrigger	functions	implemented	functions trigger	유형별 설정은 execOption[].value 에 실려 오고 object_storage 는 value 가 배열이다(실측). object_storage 외 유형과 기본 파라미터가 있는 트리거는 보지 못했다 — parameters·accessToken 은 깊이와 무관하게 가린다
+compute-cloudfunctions-v2-gettriggeractivationdetail	functions	implemented	functions trigger-activation	end 가 0 으로 온다(실측)
+compute-cloudfunctions-v2-gettriggeractivationlist	functions	implemented	functions trigger-activations	최신순 첫 페이지(pageSize=50)만 받는다
+compute-cloudfunctions-v2-gettriggerlist	functions	implemented	functions triggers	
+compute-cloudfunctions-v2-postaction	functions	implemented	functions invoke	timeout=25000 으로 보낸다 — Client 30초 타임아웃보다 서버가 먼저 놓아야 activationId 를 받는다. 실계정에서 호출하지 않았다(부작용)
+compute-cloudfunctions-v2-posttrigger	functions	not-implemented		
+compute-cloudfunctions-v2-posttriggerlinkaction	functions	not-implemented		
+compute-cloudfunctions-v2-putaction	functions	not-implemented		
+compute-cloudfunctions-v2-putpackage	functions	not-implemented		
+compute-cloudfunctions-v2-puttrigger	functions	not-implemented		
 compute-vserver-acg-addaccesscontrolgroupinboundrule	acg	implemented	acg rule-add	
 compute-vserver-acg-addaccesscontrolgroupoutboundrule	acg	implemented	acg rule-add	
 compute-vserver-acg-createaccesscontrolgroup	acg	not-implemented		
@@ -417,3 +459,29 @@ secretmanager-update-secret-stage-value	secret	partial	secret set	ACTIVE 스테�
 secretmanager-updateprotectionkey	secret	not-implemented		
 secretmanager-updatesecretmemo	secret	implemented	secret memo	
 secretmanager-updatesecretvalue	secret	out-of-scope		요청 바디에 없는 스테이지를 삭제한다. previous(롤백 자산)와 pending(진행 중인 교체 상태)이 날아가므로 스테이지 단위 API 를 쓴다
+storage-objectstorage-abortmultipartupload	object	not-implemented		
+storage-objectstorage-completemultipartupload	object	not-implemented		
+storage-objectstorage-copyobject	object	not-implemented		
+storage-objectstorage-deletebucket	object	not-implemented		
+storage-objectstorage-deletebucketcors	object	not-implemented		
+storage-objectstorage-deletemultipleobjects	object	not-implemented		
+storage-objectstorage-deleteobject	object	implemented	object rm	없는 키에도 204 라 HEAD 로 먼저 확인한다. 실계정에서 호출하지 않았다(삭제)
+storage-objectstorage-getbucketacl	object	implemented	object acl	
+storage-objectstorage-getbucketcors	object	implemented	object cors	설정이 없으면 404 NoSuchCORSConfiguration — 빈 목록으로 바꾼다
+storage-objectstorage-getobject	object	implemented	object get	임시 파일에 받은 뒤 이름을 바꾼다. Content-Length 와 받은 바이트가 다르면 에러
+storage-objectstorage-getobjectacl	object	implemented	object acl	
+storage-objectstorage-headbucket	object	not-implemented		버킷 존재·권한 확인은 object ls 가 같은 답을 본문(에러 코드)과 함께 준다
+storage-objectstorage-headobject	object	implemented	object stat	object rm 의 존재 확인에도 쓴다. 본문이 없어 404·403 은 상태 코드로만 판정한다
+storage-objectstorage-initiatemultipartupload	object	not-implemented		
+storage-objectstorage-listbuckets	object	implemented	object buckets	KR 에서 맞는 키가 SGN·JPN 엔드포인트에서는 InvalidAccessKeyId 를 받았다(실측)
+storage-objectstorage-listmultipartuploads	object	implemented	object uploads	첫 페이지(1000)만 본다
+storage-objectstorage-listobjects	object	implemented	object ls	delimiter=/ 로 한 단계씩, 페이지(1000)를 자동으로 모으지 않는다. delimiter 가 있으면 NextMarker 가 온다(실측)
+storage-objectstorage-listobjectsv2	object	out-of-scope		개요 문서는 V2 미지원이라 적었지만 KR 에서 list-type=2 도 200 이다(실측). 기능이 같아 V1(listobjects)만 쓴다
+storage-objectstorage-listparts	object	not-implemented		
+storage-objectstorage-optionsobjectcors	object	not-implemented		
+storage-objectstorage-putbucket	object	not-implemented		
+storage-objectstorage-putbucketacl	object	not-implemented		
+storage-objectstorage-putbucketcors	object	not-implemented		
+storage-objectstorage-putobject	object	implemented	object put	단일 요청이라 Content-Length 를 먼저 안다(stdin 은 메모리에 읽는다). UNSIGNED-PAYLOAD, 체크섬 헤더 없음. 실계정에서 호출하지 않았다(쓰기)
+storage-objectstorage-putobjectacl	object	not-implemented		
+storage-objectstorage-uploadpart	object	not-implemented		

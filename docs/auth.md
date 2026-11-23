@@ -5,7 +5,7 @@ NCP API는 인증 체계가 **두 갈래**다. 어느 쪽인지부터 판별해�
 | 체계 | 대상 | 서명 | 이 repo에서 |
 |---|---|---|---|
 | **signature v2** | `*.apigw.ntruss.com` 계열 전부 | HmacSHA256 + 커스텀 헤더 3종 | `internal/api/sign.go` · `client.go` 가 담당 |
-| **AWS SigV4** | Object Storage (S3 호환) | AWS SDK 가 처리 | 범위 밖 — 아래 §S3 참조 |
+| **AWS SigV4** | Object Storage (S3 호환) | HmacSHA256 키 체인 + `Authorization` 헤더 | `internal/api/sigv4.go` · `objectstorage.go` 가 담당 — 아래 §S3 |
 
 ## signature v2
 
@@ -73,7 +73,7 @@ URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.g
 |---|---|---|
 | 공통 API (VPC, Server, ACG 등) | `https://ncloud.apigw.ntruss.com` | 서비스 전용 host 없음 |
 | Cloud DB for PostgreSQL | `https://ncloud.apigw.ntruss.com` | 공통 API host 에 `/vpostgresql/v2/` prefix. 목록 API 원소는 엔진 버전·도메인·백업 설정이 빠진 요약이라 상세 조회를 따로 부른다. 사용자 추가·변경은 비밀번호를 쿼리스트링으로 보낸다 — 전송 에러(`*url.Error`)가 URL 을 실으므로 에러에서 지운다 |
-| Cloud Functions | `https://cloudfunctions.apigw.ntruss.com` | 싱가포르 `sg-`, 일본 `jp-` prefix |
+| Cloud Functions | `https://cloudfunctions.apigw.ntruss.com` | 싱가포르 `sg-`, 일본 `jp-` prefix. 같은 host 에 v2.0(`/api/v2`)과 v2.1(`/ncf/api/v2`)이 있고 v2.1 만 쓴다. 실행 API 는 액션이 끝날 때까지 응답을 붙잡으므로(기본 60초) `timeout=25000` 으로 Client 타임아웃보다 먼저 놓게 한다 |
 | SENS (SMS/Push) | `https://sens.apigw.ntruss.com` | |
 | Geolocation | `https://geolocation.apigw.ntruss.com` | |
 | Cloud Outbound Mailer | `https://mail.apigw.ntruss.com` | |
@@ -108,6 +108,8 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Billing | `{action}Response.{resource}List` (VPC 와 같다) | 400 + `{ responseError: { returnCode, returnMessage } }` (**HTTP 검사보다 먼저**) |
 | Cloud Insight | 래퍼 없음. 배열 또는 객체 | 4xx + `{ code, msg }` (**HTTP 검사보다 먼저**) |
 | Cloud Log Analytics | `{ code, message, result }` — 성공은 `code: 0` | `code != 0` (400 으로도 온다 — **HTTP 검사보다 먼저**) |
+| Cloud Functions | `{ content }` — 목록은 배열이거나 `content.{actions,triggers,activations}` | 없음 — 4xx + 공통 `error` 봉투라 `checkEnvelope()` 로 충분하다 |
+| Object Storage | XML. 루트 원소를 벗겨 객체로 바꾼다 — 값은 전부 문자열(`Size` 도), 속성은 `@이름`(ACL 의 `@type`), 목록 원소(`Contents`·`CommonPrefixes`·`Bucket`·`Grant`·`Upload` 등)는 하나여도 배열이고 비어도 `[]` 다 | 2xx 가 아니면 `<Error><Code>` (§S3) |
 
 **검사 순서가 계약이다.** NCP 는 200 본문에도 `error` 를 실어 보내고, 4xx 일 때도 본문 `error` 가
 원문 text 보다 구체적이다. HTTP 상태를 먼저 보면 4xx + error 케이스가 `HTTP 401 — <원문>` 으로
@@ -129,6 +131,8 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Cloud Insight 유지 보수 일정 | `pageNum=1` (`pageSize=100`) | 빈 페이지 또는 `pageNum >= pageNumTotal` |
 | NKS addon 목록 | `page=1` (`size=50`). `page=0` 은 에러 없이 1 로 바뀐다 | 빈 페이지 또는 누적 `>= totalCount` |
 | Server 목록 (서버 · ACG · NIC · 로그인 키) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버·로그인 키는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
+| Cloud Functions 실행 이력 | `pageNo=1` (`pageSize=50`). 최신순이고 cron 하나로도 한 달에 수만 건이라 첫 페이지만 받는다 | - (첫 페이지와 `totalCount` 만 본다) |
+| Object Storage 오브젝트 목록 | `marker` 없이 시작 (`max-keys=1000`). 페이지를 자동으로 모으지 않는다 — 다음 페이지는 `NextMarker` 를 인자로 다시 부른다 | `IsTruncated == "false"`. `NextMarker` 가 없으면 마지막 키·prefix 가 다음 시작점이다 |
 | PostgreSQL 서버 로그 | 페이징하지 않는다 — `pageNo` 없이 부르면 전량이 온다. 주면 **0-base** (`pageNo=1` 은 둘째 페이지) | - |
 
 한쪽을 다른 쪽에 복사하면 첫 페이지를 두 번 읽거나 한 페이지를 빠뜨린다.
@@ -136,15 +140,53 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 ## S3 (Object Storage)
 
 Object Storage는 apigw를 거치지 않는다. S3 호환 엔드포인트에 AWS SigV4로 접근하므로
-`internal/api/client.go` 를 쓰지 말고 AWS SDK for Go v2 를 쓴다.
+`internal/api/client.go` 를 쓰지 않는다. 서명은 `internal/api/sigv4.go` 한 파일이 stdlib 로
+구현하고, AWS 가 공개한 예시 네 개를 골든 벡터로 고정한다(`sigv4_test.go`). 자격증명은 같은
+NCP Access Key / Secret Key 다.
 
-- 엔드포인트: `https://kr.object.ncloudstorage.com` (gov / private 변형 있음)
-- region: `kr-standard` 고정
-- 자격증명은 동일한 NCP Access Key / Secret Key를 사용
+| 리전 (`NCP_REGION`) | 엔드포인트 | 서명 scope 리전 |
+|---|---|---|
+| `KR` | `https://kr.object.ncloudstorage.com` | `kr-standard` |
+| `USWN` | `https://us.object.ncloudstorage.com` | `us-standard` |
+| `SGN` | `https://sg.object.ncloudstorage.com` | `sg-standard` |
+| `JPN` | `https://jp.object.ncpstorage.com` — 일본만 도메인이 다르다 | `jp-standard` |
+| `DEN` | `https://de.object.ncloudstorage.com` | `de-standard` |
 
-**알려진 함정**: NCP가 일부 응답(UploadPart 등)에 `Date: Thu, 01 Jan 1970 00:00:00 GMT`를 실어 보낸다.
-응답 Date로 시계 오차를 자동 보정하는 SDK는 클라이언트가 1970년으로 오염되고, 이후 모든 요청이
-`RequestTimeTooSkewed(403)`으로 죽는다. 응답 Date를 skew 보정 전에 걷어내는 미들웨어가 필요하다.
+KR 에서 정상인 같은 키가 SGN·JPN 엔드포인트에서는 `InvalidAccessKeyId` 를 받았다(실측). "인증이
+잘못됐다" 로 읽히지만 키를 의심하기 전에 `NCP_REGION` 부터 본다.
+
+### S3 호환은 부분 호환이다
+
+범용 S3 도구(aws CLI·SDK)는 NCP 문서에 없는 요청 형태를 기본으로 보낸다. 이 CLI 는 문서에 적힌
+형태만 쓴다.
+
+- **문서에 있는 오퍼레이션만 부른다.** 목록은 ListObjects **V1**(`marker`)이다. 개요 문서는 V2 를
+  지원하지 않는다고 적었지만 KR 에서 `list-type=2` 도 200 이다(실측) — 문서가 틀렸다. 기능이 같아
+  두 문서가 모두 적은 V1 을 쓴다.
+- **path-style URL 만 쓴다.** `https://kr.object.ncloudstorage.com/{bucket}/{key}`
+- **체크섬 헤더(`x-amz-checksum-*`)와 `aws-chunked` 인코딩을 보내지 않는다.** 본문은
+  `x-amz-content-sha256: UNSIGNED-PAYLOAD` 에 `Content-Length` 를 붙여 보낸다(NCP 문서 예시와 같다).
+  길이를 모르는 본문은 net/http 가 chunked 로 보내므로, 업로드는 크기를 먼저 안다 — stdin 은 메모리에 읽는다.
+- **응답 `Date` 로 시계 오차를 보정하지 않는다.** NCP 가 일부 응답(UploadPart 등)에
+  `Date: Thu, 01 Jan 1970 00:00:00 GMT` 를 실어 보낸다. 그 값으로 skew 를 보정하는 SDK 는 이후 모든
+  요청이 `RequestTimeTooSkewed(403)` 로 죽는다.
+
+### 함정 — 인코딩과 정렬
+
+- `UriEncode` 의 비예약 문자는 `A-Za-z0-9-._~` 뿐이다. `encodeURIComponent`(signature v2)는
+  `!*'()` 를 그대로 두므로 재사용하면 그 문자가 든 키만 `SignatureDoesNotMatch` 가 된다.
+  `/` 는 오브젝트 키 안에서만 그대로 두고 쿼리 값에서는 `%2F` 다.
+- 쿼리는 **인코딩된 키** 순으로 정렬하고 같은 문자열을 URL 에 쓴다. `k=v` 문자열째로 정렬하면
+  `=` 가 `-` 보다 뒤라 `a-b` 가 `a` 앞에 온다. 하위 리소스는 값이 빈 문자열이라 `?acl=` 다.
+- 서명 입력과 요청 URL 이 같은 문자열 하나에서 나온다는 원칙은 signature v2 와 같다. 테스트
+  하네스가 서버 쪽에서 **전송된** path·query 로 서명을 다시 계산해 대조한다.
+
+### 에러
+
+실패 본문은 `<Error><Code>…</Code><Message>…</Message></Error>` 다. 코드별로 이 CLI 의 확인 지점을
+덧붙인다 — `SignatureDoesNotMatch` 는 키 짝, `InvalidAccessKeyId` 는 Access Key 와 `NCP_REGION`(위),
+`AccessDenied` 는 서브 계정 정책·ACL, `NoSuchBucket` 은 버킷 이름과 `NCP_REGION`. HEAD 는 본문이 없어 404·403 을 상태 코드로만
+말한다. 없는 키의 DELETE 도 204 라, 삭제는 HEAD 로 존재를 먼저 확인한다.
 
 ## 참조
 

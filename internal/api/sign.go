@@ -5,7 +5,7 @@
 //	서명   HmacSHA256("{METHOD} {path+query}\n{timestamp}\n{accessKey}") → base64
 //	헤더   x-ncp-apigw-timestamp / x-ncp-iam-access-key / x-ncp-apigw-signature-v2
 //
-// 경계: Object Storage 는 apigw 가 아니라 S3 호환 엔드포인트라 SigV4 를 쓴다. 여기 얹지 말 것.
+// 경계: Object Storage 는 apigw 가 아니라 S3 호환 엔드포인트라 SigV4(sigv4.go)를 쓴다. 여기 얹지 말 것.
 // 자세한 규약과 서비스별 host 는 docs/auth.md 참조.
 
 package api

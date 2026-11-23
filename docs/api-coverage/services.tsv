@@ -10,3 +10,5 @@ logs	cloudloganalytics.apigw.ntruss.com	analytics-cloudloganalytics	ncp logs —
 acg	ncloud.apigw.ntruss.com	compute-vserver-acg-	ncp acg — Server 계열(vserver)과 host·URI prefix 를 공유한다. 나머지 vserver 그룹은 server 행이 일부만 추적한다
 server	ncloud.apigw.ntruss.com	compute-vserver-server-,compute-vserver-networkinterface-	ncp server — 서버·NIC 만 추적한다. 블록 스토리지·스냅샷·이미지·공인 IP·Fabric Cluster 는 추적하지 않는다
 pg	ncloud.apigw.ntruss.com	database-vpostgresql-	ncp pg — Cloud DB for PostgreSQL. 반납 보호·백업 보관 기간 변경 API 는 문서에 없다(콘솔 전용)
+functions	cloudfunctions.apigw.ntruss.com	compute-cloudfunctions	ncp functions — 리전이 host prefix 다(sg-·jp-). 같은 host 에 v2.0(/api/v2)과 v2.1(/ncf/api/v2)이 있고 v2.1 만 구현한다
+object		storage-objectstorage,common-objectstorageapi-	ncp object — S3 호환 API 라 요청 예시에 curl 이 없어 host 를 알 수 없고 slug 로만 판정한다

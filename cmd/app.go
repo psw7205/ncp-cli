@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -48,6 +49,18 @@ func (a *App) connect() error {
 
 func (a *App) emit(c *cobra.Command, data any, render func(io.Writer)) error {
 	return output.Emit(c.OutOrStdout(), a.JSON, data, render)
+}
+
+// requireNonEmpty 는 usage 의 `<필수>` 자리에 빈 문자열이 온 것을 왕복 전에 거른다. `"$VAR"` 가
+// 비면 빈 문자열이 들어오는데, 그대로 path 에 넣으면 상위 리소스(목록·버킷 루트)를 부르게 된다.
+func requireNonEmpty(s spec, args []string) error {
+	required := strings.Count(s.line, "<")
+	for _, a := range args[:min(required, len(args))] {
+		if a == "" {
+			return fmt.Errorf("usage: ncp %s", s.line)
+		}
+	}
+	return nil
 }
 
 // arg 는 없는 위치를 빈 문자열로 준다.
