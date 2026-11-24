@@ -29,6 +29,12 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 새 API 를 붙이거나 문서 변경을 반영했으면 `coverage.tsv` 의 해당 행도 함께 고친다 —
 `unclassified` 가 남아 있으면 `check` 가 실패한다.
 
+## 에이전트 스킬
+
+`skills/ncp-cli/SKILL.md` 는 다른 프로젝트의 에이전트가 NCP 작업에서 `ncp` 를 먼저 쓰게 하는 전역
+스킬이다. 전역 설치본은 복사본이라, 고쳤으면 레포 루트에서 `npx skills add . -g --all` 로 다시 설치한다.
+커맨드 목록은 옮겨 적지 않는다 — `ncp` usage 가 원본이다. 스킬에는 언제 쓰는지와 함정만 둔다.
+
 ## 서비스 추가 절차
 
 **`docs/adding-a-service.md` 를 열고 그대로 따른다.** 공식 문서 확보 방법(`.md` 엔드포인트,

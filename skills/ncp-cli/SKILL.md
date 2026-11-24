@@ -1,0 +1,57 @@
+---
+name: ncp-cli
+description: >
+  네이버 클라우드 플랫폼(NCP, ncloud) 리소스를 조회·조작할 때 aws CLI나 직접 서명한 REST 호출보다
+  먼저 `ncp`(ncp-cli)를 쓰게 하는 스킬. VPC·ACG·서버·Cloud DB for PostgreSQL·Secret Manager·Global Edge·Sub
+  Account·NKS·청구 비용·Cloud Insight·Cloud Log Analytics·Cloud Functions·Object Storage를 다루고,
+  계정(env 파일)·리전 선택, 미구현 기능 판정, 쓰기 커맨드 확인 절차, NCP 특유의 오류 해석을 담는다.
+  "NCP 리소스 확인해", "ncloud 서버 목록", "ACG 규칙 봐줘", "NKS 클러스터 상태", "Object Storage 버킷 확인", "버킷에 파일 올려", "Cloud Functions 실행 이력",
+  "시크릿 값 확인", "엣지 퍼지", "NCP 비용", "서브 계정 권한", "ncp-cli", "check NCP resources",
+  "naver cloud bucket", "ncloud cli" 등에서 트리거. NCP 작업 중 aws CLI·curl 서명 호출을 쓰려 할 때도
+  트리거. 공식 문서 읽기는 ncloud-docs 스킬이 맡는다.
+---
+
+# ncp-cli
+
+NCP 작업은 `ncp` 를 먼저 쓴다. 사용자가 "aws 말고 ncp-cli나 ncloud 를 써" 라고 지시한 규칙이다 —
+Object Storage 는 S3 부분 호환이라 aws CLI 가 미지원 호출을 보내 "지원 안 함·인증 오류" 로
+헛돌았다(사용자 보고). `ncp` 는 NCP 문서에 있는 요청만 보내고, 오류에 확인 지점을 붙인다.
+
+## 절차
+
+1. **커맨드를 찾는다.** `ncp` (인자 없이)가 전체 usage 트리다. 이 스킬에 목록을 옮겨 두지 않는다 —
+   usage 가 항상 최신이다. 기계 처리는 `ncp --json ...` 로 받는다(결과 stdout, 안내·에러 stderr, 실패 exit 1).
+2. **바이너리가 최신인지 본다.** usage 에 필요한 서비스가 없으면 설치본이 오래된 것일 수 있다.
+   레포(`~/.agents/.skill-lock.json` 의 `skills["ncp-cli"].source`)에서 `git pull` 후
+   `go build -o ~/.local/bin/ncp .` 로 다시 설치하고 확인한다. Go 는 mise 가 관리하므로 로그인 셸에서 빌드한다.
+3. **계정과 리전을 고른다.** 계정마다 env 파일이 따로 있다 — `ls ~/.config/ncp/` 로 이름만 보고,
+   `NCP_ENV_FILE=~/.config/ncp/<name>.env ncp ...` 로 고른다. 파일 내용은 키라서 읽거나 출력하지 않는다.
+   리전은 `NCP_REGION`(기본 `KR`; `SGN`·`JPN`·`USWN`·`DEN`)이다. 어느 계정인지 모르면 후보 계정에
+   읽기 커맨드를 돌려 대상 리소스가 있는 쪽을 찾는다.
+4. **없는 기능이면 멈추고 말한다.** `ncp` 에 없으면 공식 CLI `ncloud help` 를 본다(server·vpc·DB 계열).
+   둘 다 없으면 aws CLI·직접 REST 로 넘어가기 **전에** 그 사실과 대체 수단을 사용자에게 먼저 밝힌다.
+   무엇이 미구현인지는 레포의 `docs/api-coverage/coverage.tsv` 에서 `not-implemented`·`out-of-scope` 행으로 본다.
+5. **쓰기 커맨드는 확인 후 실행한다.** usage 설명이 추가·삭제·변경·실행·기동/정지인 커맨드
+   (`acg rule-add`, `server stop`, `secret set`, `nks scale`, `edge purge`, `functions invoke`,
+   `object put`·`rm` 등)는 공유 상태를 바꾼다. 사용자가 그 동작을 지시하지 않았으면 대상과 영향을 말하고 묻는다.
+
+## Gotchas
+
+- **Object Storage `InvalidAccessKeyId` 는 키보다 리전부터 의심한다.** KR 에서 맞는 키가 SGN·JPN
+  엔드포인트에서는 이 코드를 받았다. `NCP_REGION` 을 확인한다.
+- **버킷 업로드가 Cloud Functions 를 실행할 수 있다.** 버킷 이벤트 규칙에 트리거가 걸려 있으면
+  `object put` 한 번에 액션이 돈다. 테스트 업로드 전에 `ncp functions triggers` → `ncp functions trigger <name>`
+  의 `objectStorageLink` 로 그 버킷이 걸려 있는지 본다.
+- **빈 결과는 "없음" 의 증거가 아니다.** Secret Manager 는 엔드포인트(`NCP_SECRETMANAGER_ENDPOINT`)가
+  KMS 격리/전역 키와 안 맞으면 빈 목록을 준다. Cloud Insight·Cloud Log Analytics·Global Edge 통계는 틀린
+  조건이나 기간에 에러 없이 빈 결과를 준다. 빈 결과면 조건을 의심하고 범위를 밝혀 보고한다.
+- **목록은 일부만 올 수 있다.** `object ls` 는 '/' 한 단계·1000개씩이고 잘리면 끝 줄에 다음 페이지 명령을
+  찍는다. `functions activations` 는 최근 50건과 전체 건수만 본다. 전체를 단정하기 전에 끝 줄을 읽는다.
+- **`--json` 에는 사람 출력이 감춘 비밀이 없다.** Cloud Functions 기본 파라미터는 `parameterKeys`(키 이름)로
+  바뀌어 온다. 값이 필요하면 출처(Secret Manager 등)를 따로 조회한다.
+- **`object get <b> <k> -` 는 원문을 stdout 으로 흘린다.** `--json` 과 함께 쓸 수 없다.
+
+## 고칠 곳이 보이면
+
+문서와 다른 실동작이나 빠진 기능을 찾으면 ncp-cli 레포에서 고친다 — 절차는 레포의 `CLAUDE.md` 와
+`docs/adding-a-service.md`. 다른 작업 중이었다면 범위를 넓히기 전에 사용자에게 묻는다.

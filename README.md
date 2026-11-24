@@ -20,6 +20,15 @@ go install .               # $GOBIN 에 설치
 
 Go 1.25+. 외부 의존성은 Cobra 하나다.
 
+## 에이전트 스킬
+
+`skills/ncp-cli/` 는 에이전트(Claude Code·Codex 등)가 NCP 작업에서 aws CLI 대신 `ncp` 를 먼저 쓰게 하는
+스킬이다. 레포 루트에서 전역 설치한다. 설치본은 복사본이라 스킬을 고치면 다시 실행한다.
+
+```sh
+npx skills add . -g --all
+```
+
 ## 셋업
 
 ```sh
@@ -156,6 +165,7 @@ tar czf - dist | ./ncp object put my-bucket dist.tgz -   # stdin 업로드 (같�
 | `docs/adding-a-service.md` | 공식 문서 → 서비스 모듈 변환 레시피 |
 | `docs/api-coverage/` | 공식 API 문서 대조표와 갱신 워크플로우 |
 | `tools/apicheck/` | 대조표 수집·대조 도구 (CLI 바이너리와 별개) |
+| `skills/ncp-cli/` | 에이전트용 전역 스킬 — NCP 작업에서 `ncp` 를 먼저 쓰게 한다 |
 
 ## 어떤 API 가 빠져 있나
 
