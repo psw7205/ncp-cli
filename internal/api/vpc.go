@@ -1,4 +1,4 @@
-// VPC — NCP 공통 API(`ncloud.apigw.ntruss.com`)에 속한다. VPC 전용 host 가 따로 있지 않다.
+// VPC — NCP 공통 API(사이트 표의 ncloud host)에 속한다. VPC 전용 host 가 따로 있지 않다.
 // 응답 봉투는 `{action}Response` 래퍼다.
 // 공식 스펙: https://api.ncloud-docs.com/docs/networking-vpc
 
@@ -12,17 +12,14 @@ import (
 	"time"
 )
 
-const (
-	vpcHost    = "https://ncloud.apigw.ntruss.com"
-	vpcTimeout = 20 * time.Second
-)
+const vpcTimeout = 20 * time.Second
 
 type VPC struct {
 	c    *Client
 	host string
 }
 
-func NewVPC(c *Client) *VPC { return &VPC{c: c, host: vpcHost} }
+func NewVPC(c *Client) *VPC { return &VPC{c: c, host: c.site.apigw.ncloud} }
 
 func (s *VPC) get(ctx context.Context, pathWithQuery string) (map[string]any, error) {
 	return commonGet(ctx, s.c, s.host, pathWithQuery)

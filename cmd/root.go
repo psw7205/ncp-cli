@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"ncp-cli/internal/api"
 )
 
 func Execute(ctx context.Context) error {
@@ -150,6 +152,7 @@ func renderUsage(root *cobra.Command) string {
 	b.WriteString("\n옵션:     --json  결과를 JSON 으로 출력 (안내·경고는 stderr 로 분리된다)\n")
 	b.WriteString("          값 인자에 '-' 를 주면 stdin 에서 읽는다 (`ncp secret set foo -`)\n")
 	b.WriteString("\n환경변수: NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY / NCP_REGION(기본 KR)\n")
+	b.WriteString("          NCLOUD_SITE(기본 public) — " + strings.Join(api.SiteNames(), " | ") + " (키를 발급한 사이트)\n")
 	// 기본 엔드포인트로는 KMS 격리 키 시크릿이 조용히 안 보인다. 증상이 무증상이라 여기 노출한다.
 	b.WriteString("          NCP_SECRETMANAGER_ENDPOINT — KMS 격리 키·일본 리전 (.env.example 참조)")
 	return b.String()

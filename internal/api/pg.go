@@ -1,4 +1,4 @@
-// Cloud DB for PostgreSQL (VPC) — NCP 공통 API(`ncloud.apigw.ntruss.com`)에 속한다.
+// Cloud DB for PostgreSQL (VPC) — NCP 공통 API(사이트 표의 ncloud host)에 속한다.
 // 성공 봉투는 VPC 와 같은 `{action}Response` 래퍼지만, 실패(없는 인스턴스 번호 등)는 Billing 처럼
 // HTTP 400 + `{ responseError: { returnCode, returnMessage } }` 로 온다.
 // 공식 스펙: https://api.ncloud-docs.com/docs/database-vpostgresql
@@ -12,15 +12,13 @@ import (
 	"strings"
 )
 
-const pgHost = "https://ncloud.apigw.ntruss.com"
-
 type PG struct {
 	c      *Client
 	host   string
 	region string
 }
 
-func NewPG(c *Client, region string) *PG { return &PG{c: c, host: pgHost, region: region} }
+func NewPG(c *Client, region string) *PG { return &PG{c: c, host: c.site.apigw.ncloud, region: region} }
 
 // call 은 `{action}Response` 를 벗겨 준다. extra 는 `&k=v` 꼴로 이어 붙일 쿼리다.
 func (s *PG) call(ctx context.Context, action, extra string) (map[string]any, error) {

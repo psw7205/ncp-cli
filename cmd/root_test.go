@@ -48,6 +48,7 @@ func TestUsageTree(t *testing.T) {
 		"    vpc list [regionCode]                VPC 목록과 각 VPC 의 subnet 을 함께 출력 (자격증명·서명·도달성 확인용)",
 		"옵션:     --json  결과를 JSON 으로 출력 (안내·경고는 stderr 로 분리된다)",
 		"환경변수: NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY / NCP_REGION(기본 KR)",
+		"          NCLOUD_SITE(기본 public) — public | gov (키를 발급한 사이트)",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("빠진 줄: %q", want)

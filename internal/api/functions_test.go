@@ -8,7 +8,7 @@ import (
 
 // 리전이 host prefix 다. 미지원 리전을 규칙으로 조립하면 DNS 실패가 되어 원인이 안 보인다.
 func TestFunctionsHostByRegion(t *testing.T) {
-	c, _ := NewClient("a", "b")
+	c, _ := NewClient(publicSite, "a", "b")
 	for region, want := range map[string]string{
 		"KR":  "https://cloudfunctions.apigw.ntruss.com",
 		"SGN": "https://sg-cloudfunctions.apigw.ntruss.com",
@@ -37,6 +37,27 @@ func TestParseActionRef(t *testing.T) {
 	for _, in := range []string{"", "/handler", "pkg/", "pkg/a/b"} {
 		_, err := ParseActionRef(in)
 		wantErr(t, err, "action 은 'action' 또는 'package/action' 이다")
+	}
+}
+
+// 공공 Cloud Functions 는 Classic 전용이라 VPC 계정은 422 "Please try again later." 를 받는다(실호출).
+// 재시도로 풀리지 않으므로 원인을 붙인다. 민간은 같은 응답을 그대로 둔다.
+func TestFunctionsInvalidPlatformNamesCause(t *testing.T) {
+	const body = `{"error":{"details":"invalid platform type","errorCode":"80031","message":"Please try again later."}}`
+	for _, tc := range []struct {
+		site Site
+		want string
+	}{
+		{govSite, "invalid platform type — 공공 Cloud Functions 는 Classic 플랫폼 전용이다"},
+		{publicSite, "API error — 80031 / Please try again later. / invalid platform type"},
+	} {
+		h := newHarness(t, rawStub(422, body))
+		h.c.site = tc.site.p
+		_, err := h.functions().Packages(t.Context())
+		wantErr(t, err, tc.want)
+		if tc.site == publicSite && strings.Contains(err.Error(), "Classic") {
+			t.Errorf("민간에 공공 안내가 붙었다: %v", err)
+		}
 	}
 }
 

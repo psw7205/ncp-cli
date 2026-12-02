@@ -1,4 +1,4 @@
-// Server (VPC) — NCP 공통 API(`ncloud.apigw.ntruss.com`)의 `/vserver/v2`. 봉투는 VPC 와 같은
+// Server (VPC) — NCP 공통 API(사이트 표의 ncloud host)의 `/vserver/v2`. 봉투는 VPC 와 같은
 // `{action}Response` 래퍼라 commonGet 을 같이 쓴다. ACG·NIC 도 이 API 에 속한다.
 //
 // 목록 페이지네이션은 문서와 실물이 다르다(실호출로 확인):
@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	vserverHost     = "https://ncloud.apigw.ntruss.com"
 	vserverBase     = "/vserver/v2/"
 	vserverPageSize = 1000
 )
@@ -30,7 +29,7 @@ type VServer struct {
 }
 
 func NewVServer(c *Client, region string) *VServer {
-	return &VServer{c: c, host: vserverHost, region: region}
+	return &VServer{c: c, host: c.site.apigw.ncloud, region: region}
 }
 
 // call 은 `{action}Response` 를 준다. query 는 `&` 로 시작하는 추가 파라미터다.

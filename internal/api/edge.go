@@ -24,17 +24,14 @@ import (
 	"time"
 )
 
-const (
-	edgeHost    = "https://edge.apigw.ntruss.com"
-	edgeTimeout = 20 * time.Second
-)
+const edgeTimeout = 20 * time.Second
 
 type Edge struct {
 	c    *Client
 	host string
 }
 
-func NewEdge(c *Client) *Edge { return &Edge{c: c, host: edgeHost} }
+func NewEdge(c *Client) *Edge { return &Edge{c: c, host: c.site.apigw.edge} }
 
 // call — 성공 판정에 검사가 두 개 필요하다. 실패 응답은 `{ error: {...} }` 만 오고
 // code/message/result 가 통째로 없다. 성공 응답에는 error 가 없고 code 가 '0000' 이다.

@@ -1,8 +1,8 @@
 // Cloud Functions — signature v2 계열, 래퍼 없는 REST. 성공 응답은 `{ content: ... }` 한 겹이고
 // 실패는 4xx + apigw 공통 `{ error: { errorCode, message, details } }` 라 checkEnvelope 로 충분하다.
 //
-// 리전이 host 에 박힌다 — KR 무표기, 싱가포르 `sg-`, 일본 `jp-`. 같은 host 에 v2.0(`/api/v2`)과
-// v2.1(`/ncf/api/v2`) 두 벌이 있고 v2.1 만 쓴다.
+// 리전이 host 에 박힌다 — KR 무표기, 싱가포르 `sg-`, 일본 `jp-`. 사이트마다 base path 와 platform
+// 파라미터도 다르다(공공은 `/api/v2`, platform 없음). 표는 site.go 의 functions 다.
 //
 // 공식 스펙: https://api.ncloud-docs.com/docs/compute-cloudfunctions
 
@@ -11,6 +11,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -19,7 +20,6 @@ import (
 )
 
 const (
-	functionsBase    = "/ncf/api/v2"
 	functionsTimeout = 20 * time.Second
 
 	// FunctionsInvokeWaitMs — 실행 API 는 액션이 끝날 때까지 응답을 붙잡는다(서버 기본 60초).
@@ -31,24 +31,15 @@ const (
 	FunctionsActivationPage = 50
 )
 
-var functionsHosts = map[string]string{
-	"KR":  "https://cloudfunctions.apigw.ntruss.com",
-	"SGN": "https://sg-cloudfunctions.apigw.ntruss.com",
-	"JPN": "https://jp-cloudfunctions.apigw.ntruss.com",
-}
-
-// 지원 목록을 에러 문장에 찍을 때의 순서를 고정한다 — map 순회는 무작위다.
-var functionsRegions = []string{"KR", "SGN", "JPN"}
-
 type Functions struct {
 	c    *Client
 	host string
 }
 
 func NewFunctions(c *Client, region string) (*Functions, error) {
-	host, ok := functionsHosts[region]
-	if !ok {
-		return nil, fmt.Errorf("Cloud Functions 미지원 리전 '%s' — 지원: %s", region, strings.Join(functionsRegions, ", "))
+	host, err := c.site.functions.hosts.pick("Cloud Functions", region)
+	if err != nil {
+		return nil, err
 	}
 	return &Functions{c: c, host: host}, nil
 }
@@ -83,15 +74,21 @@ func (r ActionRef) path() string {
 	return "/packages/" + encodeURIComponent(r.Package) + "/actions/" + encodeURIComponent(r.Name)
 }
 
+// call 의 query 는 앞 구분자 없는 "a=1&b=2" 다. '?' 와 '&' 는 사이트의 platform 유무에 따라 target 이 정한다.
+// base 와 platform 은 호출 시점에 사이트 표에서 읽는다 — host 만 덮은 테스트 구조체도 사이트 규약을 쓴다.
 func (s *Functions) call(ctx context.Context, method, path, query string, body any, timeout time.Duration) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	r, err := s.c.Request(ctx, s.host, method, functionsBase+path+"?platform=vpc"+query, body)
+	r, err := s.c.Request(ctx, s.host, method, s.c.site.functions.target(path, query), body)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkEnvelope(r); err != nil {
+		var apiErr *APIError
+		if note := s.c.site.functions.platformNote; note != "" && errors.As(err, &apiErr) && apiErr.Details == "invalid platform type" {
+			return nil, fmt.Errorf("%w — %s", err, note)
+		}
 		return nil, err
 	}
 	m, ok := r.JSON.(map[string]any)
@@ -179,7 +176,7 @@ func (s *Functions) Invoke(ctx context.Context, ref ActionRef, params json.RawMe
 	if params == nil {
 		params = json.RawMessage("{}")
 	}
-	v, err := s.call(ctx, "POST", ref.path(), "&timeout="+strconv.Itoa(FunctionsInvokeWaitMs), params, DefaultTimeout)
+	v, err := s.call(ctx, "POST", ref.path(), "timeout="+strconv.Itoa(FunctionsInvokeWaitMs), params, DefaultTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +205,7 @@ func (s *Functions) Trigger(ctx context.Context, name string) (map[string]any, e
 
 // Activations 는 실행 이력 첫 페이지와 전체 건수다. path 가 빈 문자열이면 계정 전체다.
 func (s *Functions) activations(ctx context.Context, path string) (map[string]any, error) {
-	return s.getObj(ctx, path+"/activations", "&pageNo=1&pageSize="+strconv.Itoa(FunctionsActivationPage))
+	return s.getObj(ctx, path+"/activations", "pageNo=1&pageSize="+strconv.Itoa(FunctionsActivationPage))
 }
 
 func (s *Functions) Activations(ctx context.Context) (map[string]any, error) {

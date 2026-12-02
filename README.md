@@ -53,8 +53,9 @@ cp .env.example .env       # NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY 입력
 |---|---|---|---|
 | `NCLOUD_ACCESS_KEY` | O | – | 모든 요청 서명 |
 | `NCLOUD_SECRET_KEY` | O | – | 모든 요청 서명 |
-| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks`·`logs` base path, `functions`·`object` host |
-| `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` | `secret` host + base path |
+| `NCLOUD_SITE` | | `public` | 키를 발급한 사이트(`public`·`gov`). 모든 서비스의 host·리전 표 — [`docs/auth.md`](docs/auth.md) §사이트 |
+| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks`·`logs` base path, `functions`·`object` host. 리전은 민간 `KR`·`SGN`·`JPN`·`USWN`·`DEN`, 공공 `KR`·`KRS` 이고 서비스마다 지원 범위가 다르다 |
+| `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` (민간) | `secret` host + base path. 공공에는 Secret Manager 가 없어 값을 줘도 요청 전에 거부한다 |
 | `GLOBAL_EDGE_SECRET_KEY` | `edge sign` 만 | – | 서명 URL 토큰 HMAC 키 |
 | `NCP_ENV_FILE` | | – | 설정 파일 경로 명시 지정 |
 

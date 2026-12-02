@@ -226,12 +226,21 @@ func renderFunctionsActions(w io.Writer, actions []map[string]any, pkg string) {
 		if p != "" && p != "-" {
 			name = p + "/" + name
 		}
-		line := fmt.Sprintf("%s [%s] %s", name, api.Str(a, "type"), api.Str(a, "runtime"))
+		line := fmt.Sprintf("%s [%s] %s", name, actionKind(a), api.Str(a, "runtime"))
 		if d := api.Str(a, "description"); d != "" {
 			line += "  " + printable(d)
 		}
 		fmt.Fprintln(w, line)
 	}
+}
+
+// actionKind 는 목록 원소의 유형이다. 공공 목록은 `type` 대신 `web`(bool)을 준다. 사이트가 아니라
+// 응답 모양으로 고른다 — --json 은 원문 그대로라 api 에서 type 을 지어내지 않는다.
+func actionKind(a map[string]any) string {
+	if api.At(a, "type") == nil && api.At(a, "web") != nil {
+		return "web=" + yn(api.Bool(a, "web"))
+	}
+	return api.Str(a, "type")
 }
 
 func renderFunctionsAction(w io.Writer, d map[string]any) {

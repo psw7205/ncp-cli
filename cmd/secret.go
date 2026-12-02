@@ -16,7 +16,7 @@ import (
 // secret 엔드포인트 파싱은 커맨드 실행 시점에 한다. 초기화 시점에 하면 usage 와 무관한
 // 서비스의 오설정으로 CLI 전체가 죽는다.
 func (a *App) secret() (*api.Secret, error) {
-	return api.NewSecret(a.client, a.cfg.Get("NCP_SECRETMANAGER_ENDPOINT", api.SecretDefaultEndpoint))
+	return api.NewSecret(a.client, a.cfg.Get("NCP_SECRETMANAGER_ENDPOINT", ""))
 }
 
 func newSecret(app *App) *cobra.Command {

@@ -3,9 +3,9 @@
 // {kubeconfig} / {accessEntries} / {accessEntry}). addon 상세·IP ACL·OIDC 는 래퍼 없는 객체,
 // k8s 버전·서버 이미지·서버 스펙 조회는 맨몸 배열이 온다.
 //
-// 리전이 host 가 아니라 **URI path 에 박힌다** — KR `/vnks/v2`, 싱가포르 `/vnks/sgn-v2`,
-// 일본 `/vnks/jpn-v2`. host 는 `nks.apigw.ntruss.com` 하나라 엔드포인트 분해가 필요 없고,
-// base path 를 pathWithQuery 앞에 붙이면 서명 입력에 자연히 포함된다.
+// 리전이 host 가 아니라 **URI path 에 박힌다** — KR `/vnks/v2`, 싱가포르 `/vnks/sgn-v2` 처럼. 표는
+// site.go 의 nksBase 다. host 는 사이트마다 하나라 엔드포인트 분해가 필요 없고, base path 를
+// pathWithQuery 앞에 붙이면 서명 입력에 자연히 포함된다.
 //
 // 공식 스펙: https://api.ncloud-docs.com/docs/compute-vpckubernetesservice
 
@@ -20,24 +20,7 @@ import (
 	"time"
 )
 
-const (
-	nksHost    = "https://nks.apigw.ntruss.com"
-	nksTimeout = 20 * time.Second
-)
-
-// NCP_REGION(regionCode)과 URI 의 리전 세그먼트는 규칙으로 유추할 수 없다 — KR 만 무표기다.
-// 미지원 리전은 apigw 404 로 죽기 전에 여기서 걸러 어느 축이 틀렸는지 보이게 한다.
-var nksRegionBase = map[string]string{"KR": "/vnks/v2", "SGN": "/vnks/sgn-v2", "JPN": "/vnks/jpn-v2"}
-
-// 지원 목록을 에러 문장에 찍을 때의 순서를 고정한다 — map 순회는 무작위다.
-var nksRegions = []string{"KR", "SGN", "JPN"}
-
-func NKSBasePath(region string) (string, error) {
-	if base, ok := nksRegionBase[region]; ok {
-		return base, nil
-	}
-	return "", fmt.Errorf("NKS 미지원 리전 '%s' — 지원: %s", region, strings.Join(nksRegions, ", "))
-}
+const nksTimeout = 20 * time.Second
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
@@ -49,14 +32,21 @@ type NKS struct {
 	region string
 }
 
-func NewNKS(c *Client, region string) *NKS { return &NKS{c: c, host: nksHost, region: region} }
+func NewNKS(c *Client, region string) *NKS { return &NKS{c: c, host: c.site.apigw.nks, region: region} }
+
+// basePath 는 호출 시점에 사이트 표를 읽는다 — host 만 덮은 테스트 구조체도 사이트의 리전 표를 쓴다.
+// 미지원 리전은 네트워크 전에 에러다.
+func (s *NKS) basePath() (string, error) { return s.c.site.nksBase.pick("NKS", s.region) }
+
+// AuthGuide 는 IAM 인증 클러스터의 kubeconfig 에 user 를 채우는 안내다. 사이트마다 문서가 다르다.
+func (s *NKS) AuthGuide() string { return s.c.site.nksAuthGuide }
 
 func (s *NKS) call(ctx context.Context, path string) (any, error) {
 	return s.send(ctx, "GET", path, nil)
 }
 
 func (s *NKS) send(ctx context.Context, method, path string, body any) (any, error) {
-	base, err := NKSBasePath(s.region)
+	base, err := s.basePath()
 	if err != nil {
 		return nil, err
 	}

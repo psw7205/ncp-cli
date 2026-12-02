@@ -32,6 +32,11 @@ func (a *App) connect() error {
 	if err != nil {
 		return err
 	}
+	// 키보다 먼저 본다 — 사이트를 잘못 적은 env 파일이면 키도 그 파일 것이다.
+	site, err := api.ParseSite(cfg.Get("NCLOUD_SITE", ""))
+	if err != nil {
+		return err
+	}
 	accessKey, err := cfg.Require("NCLOUD_ACCESS_KEY")
 	if err != nil {
 		return err
@@ -40,7 +45,7 @@ func (a *App) connect() error {
 	if err != nil {
 		return err
 	}
-	client, err := api.NewClient(accessKey, secretKey)
+	client, err := api.NewClient(site, accessKey, secretKey)
 	if err != nil {
 		return err
 	}

@@ -1642,6 +1642,21 @@ func TestRenderLogsCapacityAndExport(t *testing.T) {
 	wantLines(t, render(func(w *bytes.Buffer) { renderLogsExportHistory(w, nil) }), "(내보내기 이력 없음)")
 }
 
+// 공공 목록 원소는 type 이 없고 web 을 준다. false 도 값이라 N 으로 보인다.
+func TestRenderFunctionsActions(t *testing.T) {
+	public := []map[string]any{obj(t, `{"name":"handler","type":"basic","runtime":"nodejs:22"}`)}
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsActions(w, public, "tools") }),
+		"tools/handler [basic] nodejs:22")
+
+	gov := []map[string]any{
+		obj(t, `{"name":"handler","web":false,"runtime":"nodejs:22","description":"수집"}`),
+		obj(t, `{"name":"hook","web":true,"runtime":"python:3.11","package":"-"}`),
+	}
+	wantLines(t, render(func(w *bytes.Buffer) { renderFunctionsActions(w, gov, "tools") }),
+		"tools/handler [web=N] nodejs:22  수집",
+		"hook [web=Y] python:3.11")
+}
+
 // 실제 응답은 vpc 를 배열로, 코드는 파일 이름·크기로 준다 — 문서의 객체 표기와 다르다.
 func TestRenderFunctionsAction(t *testing.T) {
 	d := obj(t, `{"name":"handler","path":"ns","description":"","type":"basic",

@@ -103,7 +103,7 @@ common-vapidatatype-vpc.md  → HTTP 200, 4.5KB
 
 | # | 문서에서 | 코드에서 |
 |---|---|---|
-| 1 | base URL (요청 예시의 curl 에 있다) | `internal/api/<name>.go` 의 `const <name>Host` |
+| 1 | base URL (요청 예시의 curl 에 있다) | `internal/api/site.go` 의 `apigwHosts` 필드와 **모든 사이트** profile 의 값. 생성자는 `c.site.apigw.<name>` 을 읽는다 |
 | 2 | 메서드 + URI 표 (`GET \| POST` / `/vpc/v2/getVpcList`) | `s.c.Request(ctx, s.host, "GET", pathWithQuery, nil)` |
 | 3 | 요청 쿼리 파라미터 표 | 쿼리스트링 문자열 조립 + 커맨드 인자 |
 | 4 | 요청 바디 표 | 요청 바디 **구조체** (필드 순서가 보존된다) |
@@ -193,7 +193,11 @@ go build -o ncp . && ./ncp <service> <command>
 - [ ] `llms.txt` 에서 **서비스 prefix 로 좁혀** 정확한 slug 확인 (동명 API 주의)
 - [ ] `curl <slug>.md` 로 API 스펙 원문 확보
 - [ ] §응답 바디가 인라인인지 참조인지 확인 — 참조면 **데이터타입 페이지까지** 확보 (slug 는 소문자)
-- [ ] `internal/api/<name>.go` 작성 — host 상수, `call()` 래퍼, 메서드
+- [ ] host·리전 표를 `internal/api/site.go` 의 **모든 사이트** profile 에 넣는다 — 서비스 파일에 host 상수를 두지 않는다.
+  공공 host 는 gov 문서(`api-gov.ncloud-docs.com/llms.txt`)와 무인증 요청(401 이면 있음, 404 면 없음)으로 확인한다
+  (`docs/auth.md` §사이트). 빈 칸은 `TestSiteProfilesComplete` 가 거부한다. 사이트에 없는 서비스는 생성자가
+  `c.site.absent(...)` 로 요청 전에 거부한다(Secret Manager 참고)
+- [ ] `internal/api/<name>.go` 작성 — `call()` 래퍼, 메서드
 - [ ] 쿼리 값은 `encodeURIComponent()` 로 인코딩 (`url.QueryEscape` 아니다 — `docs/auth.md` §함정 5)
 - [ ] `pathWithQuery` 를 문자열로만 조립 (`url.Values.Encode()` 금지 — §함정 1)
 - [ ] `responseFormatType=json` 포함 (공통 API 계열)
@@ -206,6 +210,7 @@ go build -o ncp . && ./ncp <service> <command>
 - [ ] `cmd/root.go` 의 `AddCommand` 에 등록 (**등록 순서가 usage 트리 순서다**)
 - [ ] `docs/auth.md` §서비스별 host 표·§응답 봉투 표·§페이지네이션 표(페이징이 있으면)에 추가
 - [ ] `internal/api/<name>_test.go` — 요청 형태·언랩·에러 봉투를 `newHarness` 로 고정
+- [ ] `internal/api/site_test.go` 의 `TestSiteRequestURLs` 에 사이트별 행 추가 — harness 는 host 를 덮으므로 실제 host 는 여기서만 검증된다
 - [ ] `cmd/render_test.go` — 사람용 출력 줄을 fixture 로 고정
 - [ ] `go test ./... && go vet ./... && gofmt -l .`
 - [ ] **실호출 1회** — JSON 실물 확인 후 언랩 경로 확정

@@ -58,7 +58,7 @@ func newS3Harness(t *testing.T, stubs ...s3Stub) (*s3Harness, *ObjectStorage) {
 	}))
 	t.Cleanup(h.srv.Close)
 
-	c, err := NewClient(harnessAccessKey, harnessSecretKey)
+	c, err := NewClient(publicSite, harnessAccessKey, harnessSecretKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func xmlOK(body string) s3Stub {
 }
 
 func TestObjectStorageRegionEndpoint(t *testing.T) {
-	c, _ := NewClient("a", "b")
+	c, _ := NewClient(publicSite, "a", "b")
 	for region, want := range map[string][2]string{
 		"KR":  {"https://kr.object.ncloudstorage.com", "kr-standard"},
 		"JPN": {"https://jp.object.ncpstorage.com", "jp-standard"},

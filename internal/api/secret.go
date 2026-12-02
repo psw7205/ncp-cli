@@ -19,16 +19,7 @@ import (
 	"time"
 )
 
-// KR 리전은 시크릿을 암호화한 KMS 키의 격리 타입에 따라 엔드포인트가 갈린다. 신규 시크릿은
-// 전역 키를 선택할 수 없으므로 격리 키(`ocapi-kr`)가 기본이다. 전역 키로 만든 레거시 시크릿이
-// 있으면 NCP_SECRETMANAGER_ENDPOINT 로 `https://secretmanager.apigw.ntruss.com` 을 준다.
-//
-// 엔드포인트가 틀렸을 때의 증상은 에러가 아니라 **빈 목록**이다. 양쪽 다 200 을 주기 때문에
-// 조용히 "시크릿 없음" 이 되므로, 목록이 비면 여기를 먼저 의심한다.
-const (
-	SecretDefaultEndpoint = "https://ocapi-kr.ncloud.com/secretmanager"
-	secretTimeout         = 20 * time.Second
-)
+const secretTimeout = 20 * time.Second
 
 // SplitEndpoint 는 엔드포인트를 origin 과 basePath 로 쪼갠다.
 //
@@ -57,7 +48,21 @@ type Secret struct {
 	base string
 }
 
-func NewSecret(c *Client, endpoint string) (*Secret, error) {
+// NewSecret 의 override 는 NCP_SECRETMANAGER_ENDPOINT 다. "" 이면 사이트의 기본 엔드포인트를 쓴다.
+// 사이트에 Secret Manager 가 없으면 override 를 보기 전에 거부한다 — override 를 받아 주면 이
+// 사이트의 키가 다른 사이트의 엔드포인트로 나간다.
+//
+// 엔드포인트가 틀렸을 때의 증상은 에러가 아니라 **빈 목록**이다. KMS 격리 키 엔드포인트와 전역
+// 엔드포인트가 둘 다 200 을 주기 때문에 조용히 "시크릿 없음" 이 되므로, 목록이 비면 여기를 먼저
+// 의심한다.
+func NewSecret(c *Client, override string) (*Secret, error) {
+	endpoint := c.site.secretManager
+	if endpoint == "" {
+		return nil, c.site.absent("Secret Manager")
+	}
+	if override != "" {
+		endpoint = override
+	}
 	origin, base, err := SplitEndpoint(endpoint)
 	if err != nil {
 		return nil, err

@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	billingHost     = "https://billingapi.apigw.ntruss.com"
 	billingTimeout  = 20 * time.Second
 	billingBase     = "/billing/v1/cost"
 	billingPageSize = 1000
@@ -35,7 +34,7 @@ type Billing struct {
 	host string
 }
 
-func NewBilling(c *Client) *Billing { return &Billing{c: c, host: billingHost} }
+func NewBilling(c *Client) *Billing { return &Billing{c: c, host: c.site.apigw.billing} }
 
 // get — responseError 는 400 으로 오므로 HTTP 검사보다 먼저 본다.
 func (s *Billing) get(ctx context.Context, pathWithQuery string) (map[string]any, error) {

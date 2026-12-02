@@ -19,14 +19,20 @@ const DefaultTimeout = 30 * time.Second
 type Client struct {
 	accessKey string
 	secretKey string
+	site      *siteProfile
 	http      *http.Client
 }
 
-func NewClient(accessKey, secretKey string) (*Client, error) {
+// NewClient 는 키와 그 키가 속한 사이트를 한 계정으로 받는다. 서비스 생성자는 host 와 리전 표를
+// 이 사이트에서 고른다.
+func NewClient(site Site, accessKey, secretKey string) (*Client, error) {
+	if site.p == nil {
+		return nil, errors.New("api.NewClient: site required")
+	}
 	if accessKey == "" || secretKey == "" {
 		return nil, errors.New("api.NewClient: accessKey / secretKey required")
 	}
-	return &Client{accessKey: accessKey, secretKey: secretKey, http: &http.Client{Timeout: DefaultTimeout}}, nil
+	return &Client{accessKey: accessKey, secretKey: secretKey, site: site.p, http: &http.Client{Timeout: DefaultTimeout}}, nil
 }
 
 type Response struct {

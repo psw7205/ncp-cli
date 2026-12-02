@@ -8,21 +8,23 @@ import (
 // 리전은 host 가 아니라 URI path 세그먼트다. KR 만 무표기(`/vnks/v2`)라 규칙으로 유추할 수
 // 없고, 문서의 리전별 URI 표를 그대로 고정한다.
 func TestNKSBasePath(t *testing.T) {
+	c, _ := NewClient(publicSite, "a", "b")
 	for region, want := range map[string]string{"KR": "/vnks/v2", "SGN": "/vnks/sgn-v2", "JPN": "/vnks/jpn-v2"} {
-		got, err := NKSBasePath(region)
+		got, err := NewNKS(c, region).basePath()
 		if err != nil || got != want {
-			t.Errorf("NKSBasePath(%q) = %q, %v; want %q", region, got, err, want)
+			t.Errorf("basePath(%q) = %q, %v; want %q", region, got, err, want)
 		}
 	}
 }
 
 // 미지원 리전을 lowercase-v2 류의 규칙으로 조립하면 apigw 404 가 되어 원인이 안 보인다.
 func TestNKSBasePathRejectsUnsupported(t *testing.T) {
+	c, _ := NewClient(publicSite, "a", "b")
 	for _, region := range []string{"USWN", ""} {
-		_, err := NKSBasePath(region)
+		_, err := NewNKS(c, region).basePath()
 		wantErr(t, err, "NKS 미지원 리전")
 	}
-	_, err := NKSBasePath("USWN")
+	_, err := NewNKS(c, "USWN").basePath()
 	wantErr(t, err, "지원: KR, SGN, JPN")
 }
 

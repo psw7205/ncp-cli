@@ -4,7 +4,7 @@ NCP API는 인증 체계가 **두 갈래**다. 어느 쪽인지부터 판별해�
 
 | 체계 | 대상 | 서명 | 이 repo에서 |
 |---|---|---|---|
-| **signature v2** | `*.apigw.ntruss.com` 계열 전부 | HmacSHA256 + 커스텀 헤더 3종 | `internal/api/sign.go` · `client.go` 가 담당 |
+| **signature v2** | `*.apigw.ntruss.com`(공공 `*.apigw.gov-ntruss.com`) 계열 전부 | HmacSHA256 + 커스텀 헤더 3종 | `internal/api/sign.go` · `client.go` 가 담당 |
 | **AWS SigV4** | Object Storage (S3 호환) | HmacSHA256 키 체인 + `Authorization` 헤더 | `internal/api/sigv4.go` · `objectstorage.go` 가 담당 — 아래 §S3 |
 
 ## signature v2
@@ -68,6 +68,8 @@ Secret Key를 HMAC 키로 SHA-256 해시 후 Base64 인코딩한다.
 URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.go` 가 직접 구현한다.
 
 ### 서비스별 host
+
+민간(public) 사이트의 host 다. 공공은 §사이트, 코드의 원본은 `internal/api/site.go` 다.
 
 | 서비스 | host | 비고 |
 |---|---|---|
@@ -147,6 +149,8 @@ Object Storage는 apigw를 거치지 않는다. S3 호환 엔드포인트에 AWS
 구현하고, AWS 가 공개한 예시 네 개를 골든 벡터로 고정한다(`sigv4_test.go`). 자격증명은 같은
 NCP Access Key / Secret Key 다.
 
+민간 사이트의 표다. 공공은 §사이트.
+
 | 리전 (`NCP_REGION`) | 엔드포인트 | 서명 scope 리전 |
 |---|---|---|
 | `KR` | `https://kr.object.ncloudstorage.com` | `kr-standard` |
@@ -190,6 +194,35 @@ KR 에서 정상인 같은 키가 SGN·JPN 엔드포인트에서는 `InvalidAcce
 덧붙인다 — `SignatureDoesNotMatch` 는 키 짝, `InvalidAccessKeyId` 는 Access Key 와 `NCP_REGION`(위),
 `AccessDenied` 는 서브 계정 정책·ACL, `NoSuchBucket` 은 버킷 이름과 `NCP_REGION`. HEAD 는 본문이 없어 404·403 을 상태 코드로만
 말한다. 없는 키의 DELETE 도 204 라, 삭제는 HEAD 로 존재를 먼저 확인한다.
+
+## 사이트 — 민간(public)·공공(gov)
+
+키는 발급한 사이트의 게이트웨이에서만 통한다. 공공 키를 민간 host 로 보내면 `401 This account is
+not allowed` 다. 그래서 사이트는 키와 같은 env 파일의 `NCLOUD_SITE`(`public` 기본, `gov`)로 고르고,
+`cmd/app.go` 가 키보다 먼저 해석한다. 모르는 값(`fin` 포함)은 요청 전에 에러다.
+
+서명 규약·헤더는 두 사이트가 같다([공공 인증 문서](https://api-gov.ncloud-docs.com/docs/common-ncpapi-ncpapi)).
+다른 것은 host·리전·일부 프로토콜이고, 전부 `internal/api/site.go` 의 `sites` 한 곳에 있다. 서비스
+파일은 `c.site` 를 읽기만 한다.
+
+| 축 | 민간 | 공공 |
+|---|---|---|
+| apigw host | `<sub>.apigw.ntruss.com` | `<sub>.apigw.gov-ntruss.com` — ncloud·billingapi·cw·cloudloganalytics·cloudfunctions·subaccount·nks·edge·cloudactivitytracer 전부 |
+| 리전 | `KR` `SGN` `JPN` `USWN` `DEN` | `KR`(수도권) `KRS`(남부권) |
+| NKS base path | `KR` `/vnks/v2`, `SGN` `/vnks/sgn-v2`, `JPN` `/vnks/jpn-v2` | `KR` `/vnks/v2`, `KRS` `/vnks/krs-v2` |
+| Cloud Log Analytics 리전 세그먼트 | `kr` `sgn` `jpn` `uswn` `den` | `kr` `krs` |
+| Object Storage | §S3 표 | `KR` `https://kr.object.gov-ncloudstorage.com` scope `gov-standard`, `KRS` `https://krs.object.gov-ncloudstorage.com` scope `gov2-standard` |
+| Cloud Functions | 리전별 host, `/ncf/api/v2`, `?platform=vpc` | host 하나(`cloudfunctions.apigw.gov-ntruss.com`), `/api/v2`, platform 파라미터 없음, `KR` 만, 플랫폼은 Classic 만([사양](https://guide-gov.ncloud-docs.com/docs/cloudfunctions-spec)). Classic 을 쓰지 않는 계정은 platform 값과 무관하게 `422 80031 / Please try again later. / invalid platform type` 을 받는다(실호출) — `ncp` 가 원인을 덧붙인다. 액션 목록 원소는 `type` 대신 `web`(bool)을 주고 상세에 `vpc` 가 없다 |
+| Secret Manager | `ocapi-kr` 기본 | 없다. `NCP_SECRETMANAGER_ENDPOINT` 를 줘도 요청 전에 거부한다 |
+| kubeconfig 인증 안내 | guide 문서 | [guide-gov 문서](https://guide-gov.ncloud-docs.com/docs/k8s-iam-auth-kubeconfig) — ncp-iam-authenticator 에 `NCLOUD_API_GW=https://ncloud.apigw.gov-ntruss.com` 을 준다 |
+| 그 외 구현 API | | 메서드·URI·요청 파라미터·응답 필드가 같다 |
+
+사이트에 없는 서비스·리전은 네트워크 전에 에러다. 공공에서 `NCP_REGION=SGN` 을 주면 NKS·Cloud Log
+Analytics·Cloud Functions·Object Storage 는 지원 목록과 함께 거부한다. `regionCode` 를 받는
+VPC·Server·Cloud DB for PostgreSQL 은 값을 거르지 않고 그대로 서버에 보낸다.
+
+**host 가 있는지는 DNS 로 판정하지 않는다.** DNS 가 와일드카드라 없는 서비스 이름도 풀린다. 키 없이
+요청을 보내 게이트웨이가 401 을 주면 경로가 있고, 404 면 없다.
 
 ## 참조
 

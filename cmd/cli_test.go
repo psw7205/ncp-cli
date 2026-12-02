@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ncp-cli/internal/config"
 )
 
 // stdin 경로. argv 로 넘긴 값은 셸 히스토리와 같은 호스트의 `ps` 출력에 남으므로, 시크릿
@@ -257,5 +259,45 @@ func TestRejectsEmptyRequiredArgs(t *testing.T) {
 	} {
 		r := execute(t, nil, tc.args...)
 		r.wantErr(t, tc.want)
+	}
+}
+
+// 사이트는 키보다 먼저, 요청 전에 판정한다 — 키가 없어도 사이트 오류가 먼저 보인다.
+func TestUnknownSiteRefusedBeforeKeys(t *testing.T) {
+	isolate(t)
+	t.Setenv("NCLOUD_SITE", "fin")
+	execute(t, nil, "vpc", "list").wantErr(t, "NCLOUD_SITE 'fin' 미지원 — 지원: public, gov")
+}
+
+// 계정 env 파일 하나가 키와 사이트를 함께 고른다. 공공에는 Secret Manager 가 없어 엔드포인트를
+// 직접 줘도 요청을 보내지 않는다. 모르는 사이트도 마찬가지다.
+func TestSiteFromEnvFileRefusesSecretManagerWithoutRequest(t *testing.T) {
+	isolate(t)
+	srv, calls := secretServer(t)
+	account := func(lines ...string) {
+		p := filepath.Join(t.TempDir(), "account.env")
+		if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(config.FileVar, p)
+	}
+	keys := []string{"NCLOUD_ACCESS_KEY=test-access-key", "NCLOUD_SECRET_KEY=test-secret-key"}
+	endpoint := "NCP_SECRETMANAGER_ENDPOINT=" + srv.URL + "/secretmanager"
+
+	account(append(keys, endpoint)...)
+	execute(t, nil, "secret", "list").wantOK(t)
+	if len(*calls) == 0 {
+		t.Fatal("민간 사이트에서 요청이 나가지 않았다 — 아래의 요청 0건 검사가 아무것도 증명하지 못한다")
+	}
+	*calls = nil
+
+	account(append(keys, endpoint, "NCLOUD_SITE=gov")...)
+	execute(t, nil, "secret", "list").wantErr(t, "Secret Manager 는 gov 사이트에 없다")
+	account(append(keys, "NCLOUD_SITE=gov")...)
+	execute(t, nil, "secret", "list").wantErr(t, "Secret Manager 는 gov 사이트에 없다")
+	account(append(keys, endpoint, "NCLOUD_SITE=fin")...)
+	execute(t, nil, "secret", "list").wantErr(t, "NCLOUD_SITE 'fin' 미지원 — 지원: public, gov")
+	if len(*calls) != 0 {
+		t.Fatalf("요청이 나갔다: %+v", *calls)
 	}
 }

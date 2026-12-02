@@ -42,6 +42,8 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 
 ## 하지 말 것
 
+- 서비스 파일에 host 상수나 사이트 분기(`if site == gov`) 두기 — 사이트별 host·리전 표·Functions 규약·서비스
+  유무는 `internal/api/site.go` 의 `sites` 한 곳이 소유한다. 새 서비스는 모든 사이트 profile 에 값을 넣는다
 - Object Storage를 `internal/api/client.go` 로 호출하려는 시도 — apigw가 아니라 S3 호환이라
   서명 체계가 다르다. `objectstorage.go` 의 `do()` 를 쓴다
 - SigV4 경로에 `encodeURIComponent()` 쓰기 — 비예약 문자 집합이 달라 `!*'()` 가 든 키만

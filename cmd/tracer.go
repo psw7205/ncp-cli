@@ -50,7 +50,7 @@ func tracerQuery(args []string, now time.Time) (api.TracerQuery, error) {
 	return api.NewTracerQuery(start, end, opts["nrn"], page, now)
 }
 
-// nrn 은 `nrn:PUB:<상품>:<리전>:<회원번호>:<유형>/<id>` 라 상품·리전·리소스를 따로 찍지 않는다.
+// nrn 은 `nrn:<사이트>:<상품>:<리전>:<회원번호>:<유형>/<id>` 라 상품·리전·리소스를 따로 찍지 않는다.
 // 다음 페이지 명령의 from/to 는 절대 시각이다 — 24h 같은 상대값을 넘기면 페이지마다 구간이 밀린다.
 func renderTracerList(w io.Writer, q api.TracerQuery, d map[string]any) {
 	from, to := msISO(float64(q.FromEventTime)), msISO(float64(q.ToEventTime))

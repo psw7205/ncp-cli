@@ -78,7 +78,7 @@ func newHarness(t *testing.T, responses ...stub) *harness {
 	}))
 	t.Cleanup(h.srv.Close)
 
-	c, err := NewClient(harnessAccessKey, harnessSecretKey)
+	c, err := NewClient(publicSite, harnessAccessKey, harnessSecretKey)
 	if err != nil {
 		t.Fatal(err)
 	}

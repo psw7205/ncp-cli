@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	subAccountHost    = "https://subaccount.apigw.ntruss.com"
 	subAccountTimeout = 20 * time.Second
 )
 
@@ -32,7 +31,7 @@ type SubAccount struct {
 }
 
 func NewSubAccount(c *Client) *SubAccount {
-	return &SubAccount{c: c, host: subAccountHost}
+	return &SubAccount{c: c, host: c.site.apigw.subAccount}
 }
 
 func (s *SubAccount) call(ctx context.Context, method, path string, body any) (any, error) {

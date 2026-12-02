@@ -5,7 +5,7 @@
 //
 //   - 문서에 있는 오퍼레이션만 부른다. 목록은 V1(marker) — 개요 문서는 V2 를 미지원으로 적었지만
 //     KR 에서는 V2 도 200 이다(실측). 두 문서가 모두 적은 V1 을 쓴다
-//   - path-style URL 만 쓴다 (`https://kr.object.ncloudstorage.com/{bucket}/{key}`)
+//   - path-style URL 만 쓴다 (`{endpoint}/{bucket}/{key}`, 리전별 endpoint 는 site.go 의 objectStorage)
 //   - 체크섬 헤더(`x-amz-checksum-*`)와 aws-chunked 인코딩을 보내지 않는다. 본문은 UNSIGNED-PAYLOAD
 //   - 응답 `Date` 로 시계 오차를 보정하지 않는다 — NCP 가 일부 응답에 1970년 Date 를 싣는다
 //
@@ -27,20 +27,6 @@ import (
 
 const objectStorageTimeout = 30 * time.Second
 
-type objectStorageRegion struct{ name, endpoint string }
-
-// 서명 scope 의 리전 이름은 NCP 가 검증하지 않는다고 문서에 적혀 있지만 도메인과 짝을 맞춰 둔다.
-// 일본만 도메인이 ncpstorage.com 이다.
-var objectStorageRegions = map[string]objectStorageRegion{
-	"KR":   {"kr-standard", "https://kr.object.ncloudstorage.com"},
-	"USWN": {"us-standard", "https://us.object.ncloudstorage.com"},
-	"SGN":  {"sg-standard", "https://sg.object.ncloudstorage.com"},
-	"JPN":  {"jp-standard", "https://jp.object.ncpstorage.com"},
-	"DEN":  {"de-standard", "https://de.object.ncloudstorage.com"},
-}
-
-var objectStorageRegionCodes = []string{"KR", "USWN", "SGN", "JPN", "DEN"}
-
 type ObjectStorage struct {
 	accessKey, secretKey string
 	endpoint             string
@@ -50,11 +36,11 @@ type ObjectStorage struct {
 }
 
 func NewObjectStorage(c *Client, region string) (*ObjectStorage, error) {
-	r, ok := objectStorageRegions[region]
-	if !ok {
-		return nil, fmt.Errorf("Object Storage 미지원 리전 '%s' — 지원: %s", region, strings.Join(objectStorageRegionCodes, ", "))
+	r, err := c.site.objectStorage.pick("Object Storage", region)
+	if err != nil {
+		return nil, err
 	}
-	return newObjectStorage(c, r.endpoint, r.name), nil
+	return newObjectStorage(c, r.endpoint, r.scope), nil
 }
 
 func newObjectStorage(c *Client, endpoint, region string) *ObjectStorage {

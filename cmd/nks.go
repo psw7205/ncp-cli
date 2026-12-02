@@ -164,7 +164,8 @@ func newNKS(app *App) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				kc, err := nks().Kubeconfig(c.Context(), api.Str(cluster, "uuid"))
+				svc := nks()
+				kc, err := svc.Kubeconfig(c.Context(), api.Str(cluster, "uuid"))
 				if err != nil {
 					return err
 				}
@@ -173,7 +174,7 @@ func newNKS(app *App) *cobra.Command {
 					return err
 				}
 				if warning := kubeconfigWarning(kc); warning != "" {
-					fmt.Fprintln(c.ErrOrStderr(), warning)
+					fmt.Fprintf(c.ErrOrStderr(), "%s (%s)\n", warning, svc.AuthGuide())
 				}
 				return nil
 			}),
@@ -245,13 +246,13 @@ func newNKS(app *App) *cobra.Command {
 var usersSection = regexp.MustCompile(`(?m)^users:`)
 
 // kubeconfigWarning 은 users 섹션이 없을 때만 문장을 준다. stdout 은 원문 전용이라 이 안내는
-// stderr 로 나가야 하고, 조건은 최상위 `users:` 섹션의 유무다.
+// stderr 로 나가야 하고, 조건은 최상위 `users:` 섹션의 유무다. 안내 문서는 사이트마다 달라
+// 호출 지점이 NKS.AuthGuide 를 괄호로 붙인다.
 func kubeconfigWarning(kubeconfig string) string {
 	if usersSection.MatchString(kubeconfig) {
 		return ""
 	}
-	return "주의: users 섹션 없음 — IAM 인증 클러스터는 ncp-iam-authenticator 로 user 를 구성한다" +
-		" (https://guide.ncloud-docs.com/docs/k8s-iam-auth-kubeconfig)"
+	return "주의: users 섹션 없음 — IAM 인증 클러스터는 ncp-iam-authenticator 로 user 를 구성한다"
 }
 
 func renderNKSList(w io.Writer, clusters []map[string]any, region string) {

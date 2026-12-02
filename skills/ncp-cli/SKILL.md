@@ -4,8 +4,8 @@ description: >
   네이버 클라우드 플랫폼(NCP, ncloud) 리소스를 조회·조작할 때 aws CLI나 직접 서명한 REST 호출보다
   먼저 `ncp`(ncp-cli)를 쓰게 하는 스킬. VPC·ACG·서버·Cloud DB for PostgreSQL·Secret Manager·Global Edge·Sub
   Account·NKS·청구 비용·Cloud Insight·Cloud Log Analytics·Cloud Functions·Object Storage·Cloud Activity
-  Tracer(작업 내역)를 다루고, 계정(env 파일)·리전 선택, 미구현 기능 판정, 쓰기 커맨드 확인 절차, NCP 특유의
-  오류 해석을 담는다.
+  Tracer(작업 내역)를 다루고, 계정(env 파일)·사이트(민간·공공)·리전 선택, 미구현 기능 판정, 쓰기 커맨드 확인
+  절차, NCP 특유의 오류 해석을 담는다.
   "NCP 리소스 확인해", "ncloud 서버 목록", "ACG 규칙 봐줘", "NKS 클러스터 상태", "Object Storage 버킷 확인", "버킷에 파일 올려", "Cloud Functions 실행 이력",
   "시크릿 값 확인", "엣지 퍼지", "NCP 비용", "서브 계정 권한", "누가 지웠는지 작업 내역", "ncp-cli", "check NCP resources",
   "naver cloud bucket", "ncloud cli" 등에서 트리거. NCP 작업 중 aws CLI·curl 서명 호출을 쓰려 할 때도
@@ -27,7 +27,8 @@ Object Storage 는 S3 부분 호환이라 aws CLI 가 미지원 호출을 보내
    `go build -o ~/.local/bin/ncp .` 로 다시 설치하고 확인한다. Go 는 mise 가 관리하므로 로그인 셸에서 빌드한다.
 3. **계정과 리전을 고른다.** 계정마다 env 파일이 따로 있다 — `ls ~/.config/ncp/` 로 이름만 보고,
    `NCP_ENV_FILE=~/.config/ncp/<name>.env ncp ...` 로 고른다. 파일 내용은 키라서 읽거나 출력하지 않는다.
-   리전은 `NCP_REGION`(기본 `KR`; `SGN`·`JPN`·`USWN`·`DEN`)이다. 어느 계정인지 모르면 후보 계정에
+   공공(gov) 계정은 env 파일에 `NCLOUD_SITE=gov` 가 있어야 모든 커맨드가 공공 host 로 간다(없으면 `public`).
+   리전은 `NCP_REGION`(기본 `KR`; 민간 `SGN`·`JPN`·`USWN`·`DEN`, 공공 `KRS`)이다. 어느 계정인지 모르면 후보 계정에
    읽기 커맨드를 돌려 대상 리소스가 있는 쪽을 찾는다.
 4. **없는 기능이면 멈추고 말한다.** `ncp` 에 없으면 공식 CLI `ncloud help` 를 본다(server·vpc·DB 계열).
    둘 다 없으면 aws CLI·직접 REST 로 넘어가기 **전에** 그 사실과 대체 수단을 사용자에게 먼저 밝힌다.
@@ -38,6 +39,11 @@ Object Storage 는 S3 부분 호환이라 aws CLI 가 미지원 호출을 보내
 
 ## Gotchas
 
+- **`401 This account is not allowed` 는 키와 사이트가 어긋난 것이다.** 공공 계정 env 파일에 `NCLOUD_SITE=gov` 가
+  빠졌을 수 있다. env 파일은 사용자가 고치므로 그 사실을 알린다.
+- **공공에는 Secret Manager 가 없고, 공공 Cloud Functions 는 `KR` 만이다.** `ncp` 가 요청 전에 거부한다.
+  다른 엔드포인트로 우회하지 않는다. 공공 Cloud Functions 는 Classic 플랫폼 전용이라 VPC 계정은
+  `invalid platform type` 을 받는다 — 재시도로 풀리지 않는다.
 - **Object Storage `InvalidAccessKeyId` 는 키보다 리전부터 의심한다.** KR 에서 맞는 키가 SGN·JPN
   엔드포인트에서는 이 코드를 받았다. `NCP_REGION` 을 확인한다.
 - **버킷 업로드가 Cloud Functions 를 실행할 수 있다.** 버킷 이벤트 규칙에 트리거가 걸려 있으면

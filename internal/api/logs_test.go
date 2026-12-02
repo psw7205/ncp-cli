@@ -13,12 +13,13 @@ func logsOK(result any) stub {
 }
 
 func TestLogsBasePath(t *testing.T) {
+	c, _ := NewClient(publicSite, "a", "b")
 	for region, want := range map[string]string{"KR": "/api/kr-v1", "jpn": "/api/jpn-v1", "USWN": "/api/uswn-v1"} {
-		if got, err := LogsBasePath(region); err != nil || got != want {
-			t.Errorf("LogsBasePath(%q) = %q, %v; want %q", region, got, err, want)
+		if got, err := NewLogs(c, region).basePath(); err != nil || got != want {
+			t.Errorf("basePath(%q) = %q, %v; want %q", region, got, err, want)
 		}
 	}
-	_, err := LogsBasePath("US")
+	_, err := NewLogs(c, "US").basePath()
 	wantErr(t, err, "미지원 리전 'US' — 지원: kr, sgn, jpn, uswn, den")
 }
 

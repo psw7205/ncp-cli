@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	insightHost    = "https://cw.apigw.ntruss.com"
 	insightTimeout = 30 * time.Second
 	insightBase    = "/cw_fea/real/cw/api"
 )
@@ -31,7 +30,7 @@ type Insight struct {
 	host string
 }
 
-func NewInsight(c *Client) *Insight { return &Insight{c: c, host: insightHost} }
+func NewInsight(c *Client) *Insight { return &Insight{c: c, host: c.site.apigw.insight} }
 
 // call — `{ code, msg }` 는 4xx 로 오므로 HTTP 검사보다 먼저 본다.
 func (s *Insight) call(ctx context.Context, method, path string, body any) (any, error) {

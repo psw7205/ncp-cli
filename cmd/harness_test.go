@@ -23,7 +23,7 @@ func isolate(t *testing.T) {
 	}
 	t.Setenv(config.FileVar, p)
 	for _, k := range []string{
-		"NCLOUD_ACCESS_KEY", "NCLOUD_SECRET_KEY", "NCP_REGION",
+		"NCLOUD_ACCESS_KEY", "NCLOUD_SECRET_KEY", "NCLOUD_SITE", "NCP_REGION",
 		"NCP_SECRETMANAGER_ENDPOINT", "GLOBAL_EDGE_SECRET_KEY",
 	} {
 		t.Setenv(k, "")

@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	tracerHost    = "https://cloudactivitytracer.apigw.ntruss.com"
 	tracerTimeout = 20 * time.Second
 
 	// TracerPageSize 는 문서의 size 상한이다.
@@ -28,7 +27,7 @@ type Tracer struct {
 	host string
 }
 
-func NewTracer(c *Client) *Tracer { return &Tracer{c: c, host: tracerHost} }
+func NewTracer(c *Client) *Tracer { return &Tracer{c: c, host: c.site.apigw.tracer} }
 
 // TracerQuery 는 요청 바디다. 시각은 ms 다.
 type TracerQuery struct {
@@ -65,7 +64,7 @@ func (s *Tracer) Activities(ctx context.Context, q TracerQuery) (map[string]any,
 		// 이 계정에 없는 리소스의 NRN 은 에러 없이 빈 목록이다.
 		var apiErr *APIError
 		if q.NRN != "" && errors.As(err, &apiErr) && apiErr.Code == "403" {
-			return nil, fmt.Errorf("%w — nrn 이 이 계정 리소스의 것인지 확인할 것 (형식 nrn:PUB:<상품>:<리전>:<회원번호>:<유형>/<id>, 'ncp tracer list' 출력의 nrn 을 쓴다)", err)
+			return nil, fmt.Errorf("%w — nrn 이 이 계정 리소스의 것인지 확인할 것 (형식 nrn:<사이트>:<상품>:<리전>:<회원번호>:<유형>/<id> — 민간 PUB·공공 GOV, 'ncp tracer list' 출력의 nrn 을 쓴다)", err)
 		}
 		return nil, err
 	}

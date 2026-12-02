@@ -1,5 +1,5 @@
 // Cloud Log Analytics — signature v2 계열, host 에 path prefix 가 없고 리전이 URI 에 박힌다
-// (`/api/{kr|sgn|jpn|uswn|den}-v1`). 봉투는 `{ code, message, result }` 이고 성공은 code 0 이다.
+// (`/api/{region}-v1`, 표는 site.go 의 logsRegions). 봉투는 `{ code, message, result }` 이고 성공은 code 0 이다.
 //
 // 시각 파라미터는 문서가 "Unix Timestamp" 라고만 적었지만 **밀리초**여야 한다. 초로 보내면 에러가
 // 아니라 0건이 온다(검색·기간별 로그 수 둘 다 실호출 확인).
@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	logsHost    = "https://cloudloganalytics.apigw.ntruss.com"
 	logsTimeout = 30 * time.Second
 
 	// 서버가 pageNo·pageSize 를 각각 1~100 으로 제한한다(범위 밖은 400). 검색은 1만 건이 상한이다.
@@ -28,27 +27,29 @@ const (
 	LogsMaxPages = 100
 )
 
-var logsRegions = []string{"kr", "sgn", "jpn", "uswn", "den"}
-
-func LogsBasePath(region string) (string, error) {
-	r := strings.ToLower(region)
-	if !slices.Contains(logsRegions, r) {
-		return "", fmt.Errorf("Cloud Log Analytics 미지원 리전 '%s' — 지원: %s", region, strings.Join(logsRegions, ", "))
-	}
-	return "/api/" + r + "-v1", nil
-}
-
 type Logs struct {
 	c      *Client
 	host   string
 	region string
 }
 
-func NewLogs(c *Client, region string) *Logs { return &Logs{c: c, host: logsHost, region: region} }
+func NewLogs(c *Client, region string) *Logs {
+	return &Logs{c: c, host: c.site.apigw.logs, region: region}
+}
+
+// basePath 는 호출 시점에 사이트 표를 읽는다. 미지원 리전은 네트워크 전에 에러다.
+func (s *Logs) basePath() (string, error) {
+	regions := s.c.site.logsRegions
+	r := strings.ToLower(s.region)
+	if !slices.Contains(regions, r) {
+		return "", fmt.Errorf("Cloud Log Analytics 미지원 리전 '%s' — 지원: %s", s.region, strings.Join(regions, ", "))
+	}
+	return "/api/" + r + "-v1", nil
+}
 
 // call — code 가 0 이 아닌 봉투는 400 으로도 오므로 HTTP 검사보다 먼저 본다. 성공이면 result 를 준다.
 func (s *Logs) call(ctx context.Context, method, path string, body any) (any, error) {
-	base, err := LogsBasePath(s.region)
+	base, err := s.basePath()
 	if err != nil {
 		return nil, err
 	}
