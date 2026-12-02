@@ -6,7 +6,6 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -40,7 +39,7 @@ func newLogs(app *App) *cobra.Command {
 
 		leaf(spec{line: "logs count [from=24h] [to=] [interval=1h] [type=a,b] [q=keyword]", describe: "시간대별 로그 수 — 검색 조건을 그대로 걸 수 있다. 1d 버킷은 UTC 자정 기준", min: 0, max: -1},
 			func(c *cobra.Command, args []string) error {
-				opts, err := parseLogsOptions(args)
+				opts, err := parseOptions(args, logsOptionKeys)
 				if err != nil {
 					return err
 				}
@@ -122,24 +121,8 @@ func newLogs(app *App) *cobra.Command {
 
 var logsOptionKeys = []string{"q", "type", "from", "to", "interval", "limit"}
 
-func parseLogsOptions(args []string) (map[string]string, error) {
-	opts := map[string]string{}
-	for _, a := range args {
-		k, v, _ := strings.Cut(a, "=")
-		if !strings.Contains(a, "=") || !slices.Contains(logsOptionKeys, k) {
-			keys := make([]string, 0, len(logsOptionKeys))
-			for _, k := range logsOptionKeys {
-				keys = append(keys, k+"=")
-			}
-			return nil, fmt.Errorf("인자는 %s 중 하나다: '%s'", strings.Join(keys, " "), a)
-		}
-		opts[k] = v
-	}
-	return opts, nil
-}
-
 func runLogsSearch(logs *api.Logs, app *App, c *cobra.Command, args []string) error {
-	opts, err := parseLogsOptions(args)
+	opts, err := parseOptions(args, logsOptionKeys)
 	if err != nil {
 		return err
 	}

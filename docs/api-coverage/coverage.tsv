@@ -164,6 +164,7 @@ edge-putcertificateslotidtls	edge	not-implemented
 edge-statistics-summary	edge	implemented	edge stats	730일보다 오래된 dateFrom 은 에러 없이 잘려 빈 통계가 온다(실호출 확인) — 왕복 전에 거부한다
 edge-status	edge	implemented	edge status	
 edge-stop	edge	implemented	edge stop	요청 형태만 테스트로 고정. 실호출 미검증 — 정지는 서비스를 끊는다
+management-cloudactivitytracer-getactivitylist	tracer	implemented	tracer list	실호출 확인(2026-12-02). size 는 상한 100 고정, 보관 90일 밖 구간은 왕복 전 거부
 management-cloudinsight-addfileplugin	insight	not-implemented		
 management-cloudinsight-addportplugin	insight	not-implemented		
 management-cloudinsight-addprocessplugin	insight	not-implemented		

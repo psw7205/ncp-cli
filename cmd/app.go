@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -69,6 +70,24 @@ func arg(args []string, i int) string {
 		return args[i]
 	}
 	return ""
+}
+
+// parseOptions 는 선택 인자를 전부 key=value 로 받는 커맨드용이다. 값에 '=' 가 들어갈 수 있어
+// 첫 '=' 에서만 자른다.
+func parseOptions(args, keys []string) (map[string]string, error) {
+	opts := map[string]string{}
+	for _, a := range args {
+		k, v, found := strings.Cut(a, "=")
+		if !found || !slices.Contains(keys, k) {
+			names := make([]string, 0, len(keys))
+			for _, k := range keys {
+				names = append(names, k+"=")
+			}
+			return nil, fmt.Errorf("인자는 %s 중 하나다: '%s'", strings.Join(names, " "), a)
+		}
+		opts[k] = v
+	}
+	return opts, nil
 }
 
 // 값 인자를 '-' 로 받으면 stdin 에서 읽는다. argv 로 넘긴 값은 셸 히스토리와 같은 호스트의

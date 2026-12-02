@@ -80,6 +80,7 @@ func newRoot() *cobra.Command {
 		newLogs(app),
 		newFunctions(app),
 		newObject(app),
+		newTracer(app),
 	)
 	return root
 }

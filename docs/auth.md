@@ -86,6 +86,7 @@ URL 이라 근사치를 쓰면 조용한 401 이 되므로, `internal/api/sign.g
 | Secret Manager (KR · KMS 격리 키) | `https://ocapi-kr.ncloud.com/secretmanager` | 기본값. **host 에 path 가 붙는다** — §함정 4 |
 | Secret Manager (KR · KMS 전역 키) | `https://secretmanager.apigw.ntruss.com` | 레거시. 신규 시크릿은 전역 키를 선택할 수 없다 |
 | Secret Manager (JPN) | `https://ocapi-jp.ncloud.com/secretmanager` | 격리 키만 지원 |
+| Cloud Activity Tracer | `https://cloudactivitytracer.apigw.ntruss.com` | API 는 `POST /api/v1/activities` 하나. 시각은 **ms**. 보관 90일 — 구간 전체가 그 밖이면 에러 없이 200 + 빈 목록이라 왕복 전에 거부한다. 남의 계정·잘못된 형식의 `nrn` 은 403 `Unauthorized {0}.`, 이 계정에 없는 리소스의 `nrn` 은 빈 목록이다 |
 
 리전 prefix 유무는 서비스마다 다르므로 각 서비스 공식 문서로 확인한다.
 
@@ -109,6 +110,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | Cloud Insight | 래퍼 없음. 배열 또는 객체 | 4xx + `{ code, msg }` (**HTTP 검사보다 먼저**) |
 | Cloud Log Analytics | `{ code, message, result }` — 성공은 `code: 0` | `code != 0` (400 으로도 온다 — **HTTP 검사보다 먼저**) |
 | Cloud Functions | `{ content }` — 목록은 배열이거나 `content.{actions,triggers,activations}` | 없음 — 4xx + 공통 `error` 봉투라 `checkEnvelope()` 로 충분하다 |
+| Cloud Activity Tracer | 래퍼 없음. `{ page, size, itemCount, hasMore, items }` + 문서에 없는 `totalElements`·`totalPages` | 없음 — 4xx + 공통 `error` 봉투(`errorCode` 가 숫자)라 `checkEnvelope()` 로 충분하다 |
 | Object Storage | XML. 루트 원소를 벗겨 객체로 바꾼다 — 값은 전부 문자열(`Size` 도), 속성은 `@이름`(ACL 의 `@type`), 목록 원소(`Contents`·`CommonPrefixes`·`Bucket`·`Grant`·`Upload` 등)는 하나여도 배열이고 비어도 `[]` 다 | 2xx 가 아니면 `<Error><Code>` (§S3) |
 
 **검사 순서가 계약이다.** NCP 는 200 본문에도 `error` 를 실어 보내고, 4xx 일 때도 본문 `error` 가
@@ -132,6 +134,7 @@ Secret Manager 는 **엔드포인트가 틀려도 401 이 아니라 200 + 빈 �
 | NKS addon 목록 | `page=1` (`size=50`). `page=0` 은 에러 없이 1 로 바뀐다 | 빈 페이지 또는 누적 `>= totalCount` |
 | Server 목록 (서버 · ACG · NIC · 로그인 키) | `pageNo=1` (`pageSize=1000`) | 짧은 페이지. `pageNo=0` 은 문서와 달리 ACG·NIC 은 빈 페이지, 서버·로그인 키는 1 과 같다. 서버 목록의 `totalRows` 는 페이지 건수다 |
 | Cloud Functions 실행 이력 | `pageNo=1` (`pageSize=50`). 최신순이고 cron 하나로도 한 달에 수만 건이라 첫 페이지만 받는다 | - (첫 페이지와 `totalCount` 만 본다) |
+| Cloud Activity Tracer | 바디 `page=0` (`size` ≤100). 최신순이고 한 달에 수천 건이라 페이지를 모으지 않는다 — 다음 페이지 명령을 절대 시각 구간으로 찍는다 | `hasMore == false` |
 | Object Storage 오브젝트 목록 | `marker` 없이 시작 (`max-keys=1000`). 페이지를 자동으로 모으지 않는다 — 다음 페이지는 `NextMarker` 를 인자로 다시 부른다 | `IsTruncated == "false"`. `NextMarker` 가 없으면 마지막 키·prefix 가 다음 시작점이다 |
 | PostgreSQL 서버 로그 | 페이징하지 않는다 — `pageNo` 없이 부르면 전량이 온다. 주면 **0-base** (`pageNo=1` 은 둘째 페이지) | - |
 

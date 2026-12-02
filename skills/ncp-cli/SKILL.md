@@ -3,10 +3,11 @@ name: ncp-cli
 description: >
   네이버 클라우드 플랫폼(NCP, ncloud) 리소스를 조회·조작할 때 aws CLI나 직접 서명한 REST 호출보다
   먼저 `ncp`(ncp-cli)를 쓰게 하는 스킬. VPC·ACG·서버·Cloud DB for PostgreSQL·Secret Manager·Global Edge·Sub
-  Account·NKS·청구 비용·Cloud Insight·Cloud Log Analytics·Cloud Functions·Object Storage를 다루고,
-  계정(env 파일)·리전 선택, 미구현 기능 판정, 쓰기 커맨드 확인 절차, NCP 특유의 오류 해석을 담는다.
+  Account·NKS·청구 비용·Cloud Insight·Cloud Log Analytics·Cloud Functions·Object Storage·Cloud Activity
+  Tracer(작업 내역)를 다루고, 계정(env 파일)·리전 선택, 미구현 기능 판정, 쓰기 커맨드 확인 절차, NCP 특유의
+  오류 해석을 담는다.
   "NCP 리소스 확인해", "ncloud 서버 목록", "ACG 규칙 봐줘", "NKS 클러스터 상태", "Object Storage 버킷 확인", "버킷에 파일 올려", "Cloud Functions 실행 이력",
-  "시크릿 값 확인", "엣지 퍼지", "NCP 비용", "서브 계정 권한", "ncp-cli", "check NCP resources",
+  "시크릿 값 확인", "엣지 퍼지", "NCP 비용", "서브 계정 권한", "누가 지웠는지 작업 내역", "ncp-cli", "check NCP resources",
   "naver cloud bucket", "ncloud cli" 등에서 트리거. NCP 작업 중 aws CLI·curl 서명 호출을 쓰려 할 때도
   트리거. 공식 문서 읽기는 ncloud-docs 스킬이 맡는다.
 ---
@@ -44,9 +45,12 @@ Object Storage 는 S3 부분 호환이라 aws CLI 가 미지원 호출을 보내
   의 `objectStorageLink` 로 그 버킷이 걸려 있는지 본다.
 - **빈 결과는 "없음" 의 증거가 아니다.** Secret Manager 는 엔드포인트(`NCP_SECRETMANAGER_ENDPOINT`)가
   KMS 격리/전역 키와 안 맞으면 빈 목록을 준다. Cloud Insight·Cloud Log Analytics·Global Edge 통계는 틀린
-  조건이나 기간에 에러 없이 빈 결과를 준다. 빈 결과면 조건을 의심하고 범위를 밝혀 보고한다.
+  조건이나 기간에 에러 없이 빈 결과를 준다. `tracer list nrn=` 은 이 계정에 없는 리소스면 빈 결과다.
+  빈 결과면 조건을 의심하고 범위를 밝혀 보고한다.
 - **목록은 일부만 올 수 있다.** `object ls` 는 '/' 한 단계·1000개씩이고 잘리면 끝 줄에 다음 페이지 명령을
-  찍는다. `functions activations` 는 최근 50건과 전체 건수만 본다. 전체를 단정하기 전에 끝 줄을 읽는다.
+  찍는다. `functions activations` 는 최근 50건과 전체 건수만 본다. `tracer list` 는 100건씩이고 `--json` 이면
+  `hasMore`·`totalElements` 로 본다. `--json` 은 다음 페이지 명령을 찍지 않으니 `from=`·`to=` 를 절대 시각으로 고정하고
+  `page=` 만 올린다(`24h` 같은 상대값은 페이지마다 구간이 밀린다). 전체를 단정하기 전에 끝 줄을 읽는다.
 - **`--json` 에는 사람 출력이 감춘 비밀이 없다.** Cloud Functions 기본 파라미터는 `parameterKeys`(키 이름)로
   바뀌어 온다. 값이 필요하면 출처(Secret Manager 등)를 따로 조회한다.
 - **`object get <b> <k> -` 는 원문을 stdout 으로 흘린다.** `--json` 과 함께 쓸 수 없다.

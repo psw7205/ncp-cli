@@ -141,6 +141,7 @@ echo '{"name":"x"}' | ./ncp functions invoke handler -   # 25초 안에 안 끝�
 ./ncp object ls my-bucket logs/2026/            # prefix 아래 한 단계 — 잘리면 끝 줄에 다음 페이지 명령
 ./ncp object get my-bucket logs/a.txt .         # 디렉터리를 주면 키의 파일 이름으로 받는다 ('-' 는 stdout)
 tar czf - dist | ./ncp object put my-bucket dist.tgz -   # stdin 업로드 (같은 키는 덮어쓴다)
+./ncp tracer list from=7d                       # 작업 내역 최신순 100건 — 더 있으면 끝 줄에 다음 페이지 명령 (보관 90일)
 ```
 
 전체 목록은 `./ncp`.

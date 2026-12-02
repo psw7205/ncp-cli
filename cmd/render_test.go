@@ -1555,13 +1555,13 @@ func TestMaintenanceWindow(t *testing.T) {
 		"2026-10-06T00:00:00Z .. 2026-10-06T01:00:00Z patch id=pm1 resources=2")
 }
 
-func TestParseLogsOptions(t *testing.T) {
-	opts, err := parseLogsOptions([]string{"q=a=b", "type=x,y"})
+func TestParseOptions(t *testing.T) {
+	opts, err := parseOptions([]string{"q=a=b", "type=x,y"}, logsOptionKeys)
 	if err != nil || opts["q"] != "a=b" || opts["type"] != "x,y" {
 		t.Errorf("opts=%v err=%v", opts, err)
 	}
 	for _, bad := range []string{"checkpoint", "instanceNo=1"} {
-		if _, err := parseLogsOptions([]string{bad}); err == nil || !strings.Contains(err.Error(), "q= type= from= to= interval= limit=") {
+		if _, err := parseOptions([]string{bad}, logsOptionKeys); err == nil || !strings.Contains(err.Error(), "q= type= from= to= interval= limit=") {
 			t.Errorf("%q: err = %v", bad, err)
 		}
 	}
@@ -1783,6 +1783,50 @@ func TestObjectContentType(t *testing.T) {
 	} {
 		if got := objectContentType(key); got != want {
 			t.Errorf("objectContentType(%q) = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestRenderTracerList(t *testing.T) {
+	q, err := tracerQuery([]string{"from=2026-11-01T00:00:00Z", "to=2026-12-01T00:00:00Z", "nrn=nrn:PUB:IAM::1:SubAccount/u-1", "page=1"},
+		time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := obj(t, `{"hasMore":true,"totalElements":231,"items":[
+		{"eventTime":1796083200000,"actionResultType":"SUCCESS","actionDisplayName":"Create Server Instance",
+		 "nrn":"nrn:PUB:VPCServer:KR:1:Server/2","resourceId":"2","resourceName":"web-1",
+		 "actionUserType":"Sub","actionIdNo":"u-1","actionSubAccountNo":123,"sourceType":"CONSOLE","sourceIp":"10.0.0.1"},
+		{"eventTime":1796083200000,"actionResultType":"SUCCESS","actionDisplayName":"Login",
+		 "nrn":"nrn:PUB:IAM::1:SubAccount/u-1","resourceId":"u-1","resourceName":"",
+		 "actionUserType":"Sub","actionSubAccountNo":123,"sourceType":"PORTAL","sourceIp":"10.0.0.2"},
+		{"eventTime":1796083200000,"actionResultType":"FAIL","actionDisplayName":"Subscribe\nX",
+		 "nrn":"nrn:PUB:CloudLogAnalytics:KR:1:Analytics/static","resourceId":"static","resourceName":"static",
+		 "sourceType":"SYSTEM"}]}`)
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderTracerList(w, q, d) }),
+		"2026-12-01T00:00:00Z SUCCESS [Create Server Instance] nrn:PUB:VPCServer:KR:1:Server/2 (web-1) by Sub:u-1 CONSOLE 10.0.0.1",
+		"2026-12-01T00:00:00Z SUCCESS [Login] nrn:PUB:IAM::1:SubAccount/u-1 by Sub:no=123 PORTAL 10.0.0.2",
+		`2026-12-01T00:00:00Z FAIL [Subscribe\nX] nrn:PUB:CloudLogAnalytics:KR:1:Analytics/static by - SYSTEM`,
+		"(전체 231건 중 3건 — 다음 페이지: ncp tracer list from=2026-11-01T00:00:00Z to=2026-12-01T00:00:00Z nrn=nrn:PUB:IAM::1:SubAccount/u-1 page=2)")
+
+	wantLines(t, render(func(w *bytes.Buffer) { renderTracerList(w, q, obj(t, `{"hasMore":false,"items":[]}`)) }),
+		"(2026-11-01T00:00:00Z .. 2026-12-01T00:00:00Z 작업 내역 없음)")
+}
+
+// 다음 페이지 명령이 초 단위로 찍는 구간과 첫 요청의 구간이 같아야 한다 — ms 가 남으면 페이지가 밀린다.
+func TestTracerQueryDefaultsToLast30DaysInWholeSeconds(t *testing.T) {
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	q, err := tracerQuery(nil, now.Add(750*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.FromEventTime != now.Add(-30*api.Day).UnixMilli() || q.ToEventTime != now.UnixMilli() || q.Page != 0 || q.NRN != "" {
+		t.Errorf("q = %+v", q)
+	}
+	for _, bad := range []string{"page=-1", "page=x"} {
+		if _, err := tracerQuery([]string{bad}, now); err == nil || !strings.Contains(err.Error(), "page") {
+			t.Errorf("%s: err = %v", bad, err)
 		}
 	}
 }
