@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"ncp-cli/internal/api"
+	"github.com/psw7205/ncp-cli/internal/api"
 )
 
 // 사람용 출력은 CI·스크립트가 읽을 수 있는 표면이라 함부로 바꾸지 않는다. 렌더러를 HTTP 와
@@ -276,7 +276,7 @@ func TestRenderPeering(t *testing.T) {
 
 // 대상은 CIDR 또는 ACG 번호, port 는 TCP·UDP 에만 있다 — 설명은 사이 공백째로 잇는다.
 func TestRenderACG(t *testing.T) {
-	a := obj(t, `{"accessControlGroupNo":"330562","accessControlGroupName":"nks-acg","isDefault":false,"vpcNo":"131974",
+	a := obj(t, `{"accessControlGroupNo":"400001","accessControlGroupName":"nks-acg","isDefault":false,"vpcNo":"100001",
 		"accessControlGroupStatus":{"code":"RUN"},"accessControlGroupDescription":"k8s"}`)
 	rule := func(typ, proto, ip, seq, port, desc string) map[string]any {
 		return obj(t, fmt.Sprintf(`{"accessControlGroupRuleType":{"code":%q},"protocolType":{"code":%q},
@@ -285,25 +285,25 @@ func TestRenderACG(t *testing.T) {
 	}
 	rules := []map[string]any{
 		rule("INBND", "TCP", "10.10.101.0/24", "", "1-65535", "loadbalancer cidr"),
-		rule("INBND", "ICMP", "", "330562", "", ""),
+		rule("INBND", "ICMP", "", "400001", "", ""),
 	}
 
 	wantLines(t, render(func(w *bytes.Buffer) { renderACG(w, a, rules) }),
 		"name         nks-acg",
-		"acgNo        330562",
-		"vpcNo        131974",
+		"acgNo        400001",
+		"vpcNo        100001",
 		"status       RUN",
 		"default      N",
 		"description  k8s",
 		"inbound",
 		"  TCP   10.10.101.0/24     1-65535     loadbalancer cidr",
-		"  ICMP  acg:330562         -",
+		"  ICMP  acg:400001         -",
 		"outbound",
 		"  (없음)",
 	)
 
 	wantLines(t, render(func(w *bytes.Buffer) { renderACGList(w, []map[string]any{a}, "KR") }),
-		"nks-acg acgNo=330562 vpcNo=131974 [RUN] k8s")
+		"nks-acg acgNo=400001 vpcNo=100001 [RUN] k8s")
 	wantLines(t, render(func(w *bytes.Buffer) { renderACGList(w, nil, "KR") }),
 		"(region KR 에 ACG 없음)")
 }
@@ -313,57 +313,57 @@ func TestParseACGRule(t *testing.T) {
 	if err != nil || !in || r != (api.ACGRule{Protocol: "TCP", IPBlock: "10.0.0.0/16", PortRange: "5432", Description: "app clients"}) {
 		t.Errorf("tcp: %v %+v %v", in, r, err)
 	}
-	in, r, err = parseACGRule([]string{"out", "ICMP", "410336", "ping"})
-	if err != nil || in || r != (api.ACGRule{Protocol: "ICMP", SourceACG: "410336", Description: "ping"}) {
+	in, r, err = parseACGRule([]string{"out", "ICMP", "400002", "ping"})
+	if err != nil || in || r != (api.ACGRule{Protocol: "ICMP", SourceACG: "400002", Description: "ping"}) {
 		t.Errorf("icmp: %v %+v %v", in, r, err)
 	}
 }
 
 // 서버 객체에는 비공인 IP 가 없다 — 붙여 둔 NIC 의 ip 를 찍는다. publicIp 는 없으면 키째 빠진다.
 func TestRenderServerListAndNICs(t *testing.T) {
-	s := obj(t, `{"serverInstanceNo":"141067723","serverName":"app-w","serverInstanceStatus":{"code":"RUN"},
-		"zoneCode":"KR-1","serverSpecCode":"s2-g3a","vpcNo":"131974","subnetNo":"282637","isProtectServerTermination":true,
+	s := obj(t, `{"serverInstanceNo":"100000001","serverName":"app-w","serverInstanceStatus":{"code":"RUN"},
+		"zoneCode":"KR-1","serverSpecCode":"s2-g3a","vpcNo":"100001","subnetNo":"200001","isProtectServerTermination":true,
 		"networkInterfaceList":[{"ip":"10.10.1.7"}]}`)
 	wantLines(t, render(func(w *bytes.Buffer) { renderServerList(w, []map[string]any{s}, "KR") }),
-		"app-w [RUN] no=141067723 KR-1 s2-g3a ip=10.10.1.7 pub=- vpcNo=131974 subnetNo=282637 protect=Y")
+		"app-w [RUN] no=100000001 KR-1 s2-g3a ip=10.10.1.7 pub=- vpcNo=100001 subnetNo=200001 protect=Y")
 	wantLines(t, render(func(w *bytes.Buffer) { renderServerList(w, nil, "KR") }),
 		"(region KR 에 서버 없음)")
 
-	n := obj(t, `{"networkInterfaceNo":"5733952","networkInterfaceName":"nic-5733952","subnetNo":"282637",
-		"deviceName":"eth0","networkInterfaceStatus":{"code":"USED"},"instanceNo":"141067723","ip":"10.10.1.7",
-		"accessControlGroupNoList":["330562","410336"]}`)
+	n := obj(t, `{"networkInterfaceNo":"3000001","networkInterfaceName":"nic-3000001","subnetNo":"200001",
+		"deviceName":"eth0","networkInterfaceStatus":{"code":"USED"},"instanceNo":"100000001","ip":"10.10.1.7",
+		"accessControlGroupNoList":["400001","400002"]}`)
 	wantLines(t, render(func(w *bytes.Buffer) { renderNICs(w, []map[string]any{n}) }),
-		"nic-5733952 no=5733952 eth0 10.10.1.7 [USED] subnetNo=282637 acg=330562,410336 instanceNo=141067723")
+		"nic-3000001 no=3000001 eth0 10.10.1.7 [USED] subnetNo=200001 acg=400001,400002 instanceNo=100000001")
 }
 
 // 설명은 있을 때만 줄이 생긴다. 사용하지 않는 NIC 은 deviceName 이 빈 문자열이고 instanceNo 가 없다.
 func TestRenderServerAndNIC(t *testing.T) {
-	s := obj(t, `{"serverInstanceNo":"141067723","serverName":"app-w","serverInstanceStatusName":"running",
+	s := obj(t, `{"serverInstanceNo":"100000001","serverName":"app-w","serverInstanceStatusName":"running",
 		"serverInstanceStatus":{"code":"RUN"},"serverInstanceOperation":{"code":"NULL"},"serverSpecCode":"s2-g3a",
 		"cpuCount":2,"memorySize":8589934592,"serverImageProductCode":"SW.VSVR.OS.LNX64.UBNTU.SVR24.G003",
-		"platformType":{"code":"UBS64","codeName":"Ubuntu Server 64 Bit"},"zoneCode":"KR-1","vpcNo":"131974",
-		"subnetNo":"282637","loginKeyName":"deploy-key","isProtectServerTermination":false,
+		"platformType":{"code":"UBS64","codeName":"Ubuntu Server 64 Bit"},"zoneCode":"KR-1","vpcNo":"100001",
+		"subnetNo":"200001","loginKeyName":"deploy-key","isProtectServerTermination":false,
 		"createDate":"2026-10-01T10:00:00+0900","uptime":"2026-10-01T10:02:00+0900","serverDescription":"",
-		"networkInterfaceList":[{"deviceName":"eth0","ip":"10.10.1.7","networkInterfaceName":"nic-5733952",
-			"networkInterfaceNo":"5733952","accessControlGroupNoList":["330562"]}]}`)
+		"networkInterfaceList":[{"deviceName":"eth0","ip":"10.10.1.7","networkInterfaceName":"nic-3000001",
+			"networkInterfaceNo":"3000001","accessControlGroupNoList":["400001"]}]}`)
 	wantLines(t, render(func(w *bytes.Buffer) { renderServer(w, s) }),
 		"name        app-w",
-		"no          141067723",
+		"no          100000001",
 		"status      running [RUN] op=NULL",
 		"spec        s2-g3a vcpu=2 mem=8GB",
 		"image       SW.VSVR.OS.LNX64.UBNTU.SVR24.G003 (Ubuntu Server 64 Bit)",
-		"zone        KR-1 vpcNo=131974 subnetNo=282637",
+		"zone        KR-1 vpcNo=100001 subnetNo=200001",
 		"publicIp    -",
 		"loginKey    deploy-key",
 		"protect     N",
 		"created     2026-10-01T10:00:00+0900",
 		"uptime      2026-10-01T10:02:00+0900",
-		"nic         eth0 10.10.1.7 nic-5733952 no=5733952 acg=330562",
+		"nic         eth0 10.10.1.7 nic-3000001 no=3000001 acg=400001",
 	)
 
-	n := obj(t, `{"networkInterfaceNo":"700000","networkInterfaceName":"spare-nic","subnetNo":"282637",
+	n := obj(t, `{"networkInterfaceNo":"700000","networkInterfaceName":"spare-nic","subnetNo":"200001",
 		"deleteOnTermination":false,"isDefault":false,"deviceName":"","networkInterfaceStatus":{"code":"NOTUSED"},
-		"ip":"10.0.20.6","macAddress":"F2:00:00:00:00:A3","accessControlGroupNoList":["330562"],
+		"ip":"10.0.20.6","macAddress":"F2:00:00:00:00:A3","accessControlGroupNoList":["400001"],
 		"networkInterfaceDescription":"standby","secondaryIpList":["10.0.20.7","10.0.20.8"]}`)
 	wantLines(t, render(func(w *bytes.Buffer) { renderNIC(w, n) }),
 		"name        spare-nic",
@@ -372,11 +372,11 @@ func TestRenderServerAndNIC(t *testing.T) {
 		"ip          10.0.20.6",
 		"secondaryIp 10.0.20.7, 10.0.20.8",
 		"mac         F2:00:00:00:00:A3",
-		"subnetNo    282637",
+		"subnetNo    200001",
 		"device      -",
 		"instanceNo  -",
 		"default     N deleteOnTermination=N",
-		"acg         330562",
+		"acg         400001",
 		"description standby",
 	)
 }
@@ -571,7 +571,7 @@ func TestRenderPGInstance(t *testing.T) {
 		"cloudPostgresqlImageProductCode":"SW.VPGSL","generationCode":"G3","engineVersion":"PostgreSQL 17.11",
 		"cloudPostgresqlPort":5432,"isHa":true,"isMultiZone":true,"isBackup":true,
 		"backupFileRetentionPeriod":1,"backupTime":"AUTO","createDate":"2026-10-23T23:03:28+0900",
-		"accessControlGroupNoList":["410336"],"cloudPostgresqlConfigList":["max_connections=200"],
+		"accessControlGroupNoList":["400002"],"cloudPostgresqlConfigList":["max_connections=200"],
 		"cloudPostgresqlServerInstanceList":[{"cloudPostgresqlServerInstanceNo":"101",
 			"cloudPostgresqlServerName":"prod-pg-001","cloudPostgresqlServerRole":{"code":"M","codeName":"Primary"},
 			"cloudPostgresqlServerInstanceStatusName":"running","cloudPostgresqlProductCode":"SVR.VPGSL",
@@ -588,7 +588,7 @@ func TestRenderPGInstance(t *testing.T) {
 		"port          5432",
 		"ha            Y multiZone=Y",
 		"backup        Y retention=1d time=AUTO",
-		"acg           410336",
+		"acg           400002",
 		"created       2026-10-23T23:03:28+0900",
 		"config        max_connections=200",
 		"server        Primary prod-pg-001 [running] zone=KR-1 pg-x.vpc-cdb-kr.ntruss.com",
@@ -599,14 +599,14 @@ func TestRenderPGInstance(t *testing.T) {
 func TestRenderPGBackupsAndUsers(t *testing.T) {
 	b := obj(t, `{"cloudPostgresqlInstanceNo":"100","cloudPostgresqlServiceName":"prod-pg","backupType":"AUTO",
 		"backupRetention":1,"backupSize":1785766385,"lastBackupDate":"2026-10-24T00:05:31+0900","backupFileStorageCount":0}`)
-	f := obj(t, `{"fileName":"417663","startTime":"2026-10-24T00:00:57+0900","endTime":"2026-10-24T00:05:31+0900",
+	f := obj(t, `{"fileName":"100100","startTime":"2026-10-24T00:00:57+0900","endTime":"2026-10-24T00:05:31+0900",
 		"backupSize":1781194252,"archivedWalFileSize":4572133}`)
 	u := obj(t, `{"userName":"app","clientCidr":"10.10.0.0/16","isReplicationRole":true}`)
 
 	wantLines(t, render(func(w *bytes.Buffer) { renderPGBackups(w, []map[string]any{b}) }),
 		"prod-pg AUTO retention=1d files=0 size=1.7GB last=2026-10-24T00:05:31+0900 instanceNo=100")
 	wantLines(t, render(func(w *bytes.Buffer) { renderPGBackupFiles(w, []map[string]any{f}) }),
-		"417663 2026-10-24T00:00:57+0900..2026-10-24T00:05:31+0900 size=1.7GB wal=4.4MB")
+		"100100 2026-10-24T00:00:57+0900..2026-10-24T00:05:31+0900 size=1.7GB wal=4.4MB")
 	wantLines(t, render(func(w *bytes.Buffer) { renderPGUsers(w, []map[string]any{u}) }),
 		"app cidr=10.10.0.0/16 replication=Y")
 }
@@ -948,7 +948,7 @@ func TestRenderLastAccess(t *testing.T) {
 }
 
 func TestRenderPolicy(t *testing.T) {
-	d := obj(t, `{"policyName":"tempo-bucket-rw","policyId":"p1","policyType":"USER_CREATED","policyDesc":"",
+	d := obj(t, `{"policyName":"sample-bucket-rw","policyId":"p1","policyType":"USER_CREATED","policyDesc":"",
 		"nrn":"nrn:PUB:IAM::1234567:Policy/p1","permissions":[
 		{"effect":"Allow","condition":{},"targets":[
 			{"product":"NcloudStorage","actions":["View*","Change*"],"resourceNrns":["nrn:a","nrn:b"]}]},
@@ -956,7 +956,7 @@ func TestRenderPolicy(t *testing.T) {
 			{"product":"VPCServer","actions":["*"],"resourceNrns":["*"]}]}]}`)
 
 	wantLines(t, render(func(w *bytes.Buffer) { renderPolicy(w, d) }),
-		"policyName  tempo-bucket-rw",
+		"policyName  sample-bucket-rw",
 		"policyId    p1",
 		"type        USER_CREATED",
 		"desc        -",
@@ -1267,13 +1267,13 @@ func TestMutationPayloadsCarryOnlyIdentityFields(t *testing.T) {
 			`{"groupId":"g1","deleted":true}`},
 		{"group-member-add", groupMemberResult{GroupID: "g1", SubAccountIDList: []string{"id1"}},
 			`{"groupId":"g1","subAccountIdList":["id1"]}`},
-		{"policy-create", policyWriteResult{PolicyID: "p1", PolicyName: "tempo-bucket-rw"},
-			`{"policyId":"p1","policyName":"tempo-bucket-rw"}`},
+		{"policy-create", policyWriteResult{PolicyID: "p1", PolicyName: "sample-bucket-rw"},
+			`{"policyId":"p1","policyName":"sample-bucket-rw"}`},
 		{"policy-delete", policyDeleteResult{PolicyID: "p1", Deleted: true},
 			`{"policyId":"p1","deleted":true}`},
-		{"acg rule-add", acgRuleResult{AccessControlGroupNo: "330562", VpcNo: "131974", Direction: "inbound",
+		{"acg rule-add", acgRuleResult{AccessControlGroupNo: "400001", VpcNo: "100001", Direction: "inbound",
 			Protocol: "TCP", IPBlock: "10.0.0.0/8", PortRange: "22", Action: "added"},
-			`{"accessControlGroupNo":"330562","vpcNo":"131974","direction":"inbound","protocolTypeCode":"TCP","ipBlock":"10.0.0.0/8","portRange":"22","action":"added"}`},
+			`{"accessControlGroupNo":"400001","vpcNo":"100001","direction":"inbound","protocolTypeCode":"TCP","ipBlock":"10.0.0.0/8","portRange":"22","action":"added"}`},
 		{"server stop", serverPowerResult{Action: "stop", ServerInstanceNoList: []string{"11", "22"}},
 			`{"action":"stop","serverInstanceNoList":["11","22"]}`},
 		{"server protect", serverProtectResult{ServerInstanceNo: "11", IsProtectServerTermination: false},
@@ -1586,14 +1586,14 @@ func TestRenderLogsSearchEscapesControlCharacters(t *testing.T) {
 }
 
 func TestRenderLogsSummaryAndCount(t *testing.T) {
-	chart := obj(t, `{"a":{"Cloud_Functions_actions":4,"CDB_PostgreSQL":24},"b":{"archive-001":24}}`)
+	chart := obj(t, `{"a":{"Cloud_Functions_actions":4,"CDB_PostgreSQL":24},"b":{"db-001":24}}`)
 	res := logsSummary{Total: 57136, Recent: 2, ByType: api.Obj(chart, "a"), ByServer: api.Obj(chart, "b")}
 	wantLines(t, render(func(w *bytes.Buffer) { renderLogsSummary(w, res) }),
 		"total   57,136",
 		"recent  2",
 		"type    CDB_PostgreSQL 24",
 		"type    Cloud_Functions_actions 4",
-		"server  archive-001 24",
+		"server  db-001 24",
 	)
 
 	cnt := logsCount{From: "a", To: "b", Interval: "1h", Total: 48, Buckets: []logsBucket{{Time: "2026-10-06T11:30:00Z", Count: 20}}}
@@ -1662,7 +1662,7 @@ func TestRenderFunctionsAction(t *testing.T) {
 	d := obj(t, `{"name":"handler","path":"ns","description":"","type":"basic",
 		"exec":{"binary":true,"kind":"nodejs:22","main":"main"},
 		"limits":{"memory":256,"timeout":60000},"web":false,"resourceId":"UIx11",
-		"vpc":[{"vpcNo":131974,"subnetNo":286259}],
+		"vpc":[{"vpcNo":100001,"subnetNo":200002}],
 		"sourceCodeBytes":4024,"sourceCodeFileName":"handler_source.zip",
 		"parameterKeys":["API_URL","DB_PASSWORD"]}`)
 
@@ -1675,7 +1675,7 @@ func TestRenderFunctionsAction(t *testing.T) {
 		"binary       Y",
 		"limits       memory=256MB timeout=60000ms",
 		"web          N",
-		"vpc          vpcNo=131974 subnetNo=286259",
+		"vpc          vpcNo=100001 subnetNo=200002",
 		"resourceId   UIx11",
 		"code         handler_source.zip (4024 bytes)",
 		"parameters   API_URL, DB_PASSWORD",
@@ -1740,14 +1740,14 @@ func TestRenderFunctionsActivation(t *testing.T) {
 
 // 잘린 목록은 다음 페이지 명령을 그대로 복사해 쓸 수 있어야 한다 — 공백이 든 prefix 와 빈 prefix 포함.
 func TestRenderObjectList(t *testing.T) {
-	d := obj(t, `{"IsTruncated":"true","NextMarker":"HC Office/b.txt",
-		"CommonPrefixes":[{"Prefix":"HC Office/sub/"}],
-		"Contents":[{"Key":"HC Office/a.txt","LastModified":"2026-06-21T09:46:16.131Z","Size":"38597"}]}`)
+	d := obj(t, `{"IsTruncated":"true","NextMarker":"My Folder/b.txt",
+		"CommonPrefixes":[{"Prefix":"My Folder/sub/"}],
+		"Contents":[{"Key":"My Folder/a.txt","LastModified":"2026-06-21T09:46:16.131Z","Size":"38597"}]}`)
 
-	wantLines(t, render(func(w *bytes.Buffer) { renderObjectList(w, "logs", "HC Office/", d) }),
-		"                                    PRE  HC Office/sub/",
-		"2026-06-21T09:46:16.131Z         38,597  HC Office/a.txt",
-		"(1000개까지 — 다음 페이지: ncp object ls logs 'HC Office/' 'HC Office/b.txt')",
+	wantLines(t, render(func(w *bytes.Buffer) { renderObjectList(w, "logs", "My Folder/", d) }),
+		"                                    PRE  My Folder/sub/",
+		"2026-06-21T09:46:16.131Z         38,597  My Folder/a.txt",
+		"(1000개까지 — 다음 페이지: ncp object ls logs 'My Folder/' 'My Folder/b.txt')",
 	)
 	wantLines(t, render(func(w *bytes.Buffer) {
 		renderObjectList(w, "logs", "", obj(t, `{"IsTruncated":"true","NextMarker":"k","Contents":[{"Key":"k","Size":"1"}]}`))

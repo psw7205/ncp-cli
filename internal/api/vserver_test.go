@@ -14,7 +14,7 @@ func vsList(action, key string, items ...map[string]any) stub {
 	return ok(map[string]any{action + "Response": map[string]any{"totalRows": len(items), key: items}})
 }
 
-var testACG = map[string]any{"accessControlGroupNo": "330562", "accessControlGroupName": "nks-acg", "vpcNo": "131974"}
+var testACG = map[string]any{"accessControlGroupNo": "400001", "accessControlGroupName": "nks-acg", "vpcNo": "100001"}
 
 // pageNo 는 1 부터다(0 은 ACG·NIC 에서 빈 페이지). 종료는 짧은 페이지로 본다 — 서버 목록의
 // totalRows 는 페이지 건수라 믿을 수 없다.
@@ -27,13 +27,13 @@ func TestVServerListAllPagesUntilShortPage(t *testing.T) {
 		vsList("getAccessControlGroupList", "accessControlGroupList", full...),
 		vsList("getAccessControlGroupList", "accessControlGroupList", testACG))
 
-	got, err := h.vserver().ACGs(t.Context(), "131974")
+	got, err := h.vserver().ACGs(t.Context(), "100001")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.wantTails(
-		"GET /vserver/v2/getAccessControlGroupList"+vsQ+"&vpcNo=131974&pageNo=1&pageSize=1000",
-		"GET /vserver/v2/getAccessControlGroupList"+vsQ+"&vpcNo=131974&pageNo=2&pageSize=1000",
+		"GET /vserver/v2/getAccessControlGroupList"+vsQ+"&vpcNo=100001&pageNo=1&pageSize=1000",
+		"GET /vserver/v2/getAccessControlGroupList"+vsQ+"&vpcNo=100001&pageNo=2&pageSize=1000",
 	)
 	if len(got) != vserverPageSize+1 {
 		t.Fatalf("len %d", len(got))
@@ -84,7 +84,7 @@ func TestChangeACGRuleAddInbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.wantTails("GET /vserver/v2/addAccessControlGroupInboundRule" + vsQ +
-		"&vpcNo=131974&accessControlGroupNo=330562" +
+		"&vpcNo=100001&accessControlGroupNo=400001" +
 		"&accessControlGroupRuleList.1.protocolTypeCode=TCP" +
 		"&accessControlGroupRuleList.1.ipBlock=10.0.0.0%2F16" +
 		"&accessControlGroupRuleList.1.portRange=5432" +
@@ -96,14 +96,14 @@ func TestChangeACGRuleRemoveOutboundBySourceACG(t *testing.T) {
 	h := newHarness(t, ok(map[string]any{}))
 
 	err := h.vserver().ChangeACGRule(t.Context(), testACG, false, false,
-		ACGRule{Protocol: "ICMP", SourceACG: "410336", Description: "ignored"})
+		ACGRule{Protocol: "ICMP", SourceACG: "400002", Description: "ignored"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.wantTails("GET /vserver/v2/removeAccessControlGroupOutboundRule" + vsQ +
-		"&vpcNo=131974&accessControlGroupNo=330562" +
+		"&vpcNo=100001&accessControlGroupNo=400001" +
 		"&accessControlGroupRuleList.1.protocolTypeCode=ICMP" +
-		"&accessControlGroupRuleList.1.accessControlGroupSequence=410336")
+		"&accessControlGroupRuleList.1.accessControlGroupSequence=400002")
 }
 
 func TestChangeACGRuleRejectsErrorInBody(t *testing.T) {
@@ -142,16 +142,16 @@ func TestServersAttachNICs(t *testing.T) {
 // 상세 조회도 없는 번호는 200 + 빈 목록이다(실측). 서버 객체에 없는 비공인 IP 를 위해 NIC 를 붙인다.
 func TestResolveServerByNumber(t *testing.T) {
 	h := newHarness(t,
-		vsList("getServerInstanceDetail", "serverInstanceList", map[string]any{"serverInstanceNo": "141067723", "serverName": "app-w"}),
-		vsList("getNetworkInterfaceList", "networkInterfaceList", map[string]any{"instanceNo": "141067723", "ip": "10.10.1.7"}))
+		vsList("getServerInstanceDetail", "serverInstanceList", map[string]any{"serverInstanceNo": "100000001", "serverName": "app-w"}),
+		vsList("getNetworkInterfaceList", "networkInterfaceList", map[string]any{"instanceNo": "100000001", "ip": "10.10.1.7"}))
 
-	sv, err := h.vserver().ResolveServer(t.Context(), "141067723")
+	sv, err := h.vserver().ResolveServer(t.Context(), "100000001")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.wantTails(
-		"GET /vserver/v2/getServerInstanceDetail"+vsQ+"&serverInstanceNo=141067723",
-		"GET /vserver/v2/getNetworkInterfaceList"+vsQ+"&instanceNo=141067723&pageNo=1&pageSize=1000",
+		"GET /vserver/v2/getServerInstanceDetail"+vsQ+"&serverInstanceNo=100000001",
+		"GET /vserver/v2/getNetworkInterfaceList"+vsQ+"&instanceNo=100000001&pageNo=1&pageSize=1000",
 	)
 	if nics := Objs(sv, "networkInterfaceList"); len(nics) != 1 || Str(nics[0], "ip") != "10.10.1.7" {
 		t.Errorf("nics %v", sv["networkInterfaceList"])
@@ -260,7 +260,7 @@ func TestSetProtectTerminationAndRename(t *testing.T) {
 // NIC 의 serverName 필터는 부분 일치이고 Cloud DB 인스턴스까지 걸린다 — 이름은 서버 목록에서 고른다.
 func TestServerNICsByName(t *testing.T) {
 	h := newHarness(t,
-		vsList("getServerInstanceList", "serverInstanceList", map[string]any{"serverInstanceNo": "141067723", "serverName": "app-w"}),
+		vsList("getServerInstanceList", "serverInstanceList", map[string]any{"serverInstanceNo": "100000001", "serverName": "app-w"}),
 		vsList("getNetworkInterfaceList", "networkInterfaceList"))
 
 	no, err := h.vserver().ResolveServerNo(t.Context(), "app-w")
@@ -272,6 +272,6 @@ func TestServerNICsByName(t *testing.T) {
 	}
 	h.wantTails(
 		"GET /vserver/v2/getServerInstanceList"+vsQ+"&pageNo=1&pageSize=1000",
-		"GET /vserver/v2/getNetworkInterfaceList"+vsQ+"&instanceNo=141067723&pageNo=1&pageSize=1000",
+		"GET /vserver/v2/getNetworkInterfaceList"+vsQ+"&instanceNo=100000001&pageNo=1&pageSize=1000",
 	)
 }

@@ -1,4 +1,4 @@
-module ncp-cli
+module github.com/psw7205/ncp-cli
 
 go 1.25
 

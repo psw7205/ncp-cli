@@ -135,12 +135,12 @@ func TestObjectStorageSignsWhatItSends(t *testing.T) {
 	if _, err := s.Head(t.Context(), "logs", "dir/file (1)'s 로그&=+.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.List(t.Context(), "logs", "HC Office/", "a b"); err != nil {
+	if _, err := s.List(t.Context(), "logs", "My Folder/", "a b"); err != nil {
 		t.Fatal(err)
 	}
 	h.wantURIs(
 		"HEAD /logs/dir/file%20%281%29%27s%20%EB%A1%9C%EA%B7%B8%26%3D%2B.txt",
-		"GET /logs?delimiter=%2F&marker=a%20b&max-keys=1000&prefix=HC%20Office%2F",
+		"GET /logs?delimiter=%2F&marker=a%20b&max-keys=1000&prefix=My%20Folder%2F",
 	)
 }
 

@@ -123,7 +123,7 @@ func TestPGRejectsGatewayError(t *testing.T) {
 func TestPGBackupsAndFiles(t *testing.T) {
 	h := newHarness(t,
 		pgStub("getCloudPostgresqlBackupList", "cloudPostgresqlBackupList", map[string]any{"cloudPostgresqlInstanceNo": "100"}),
-		pgStub("getCloudPostgresqlBackupDetailList", "cloudPostgresqlBackupDetailList", map[string]any{"fileName": "417663"}))
+		pgStub("getCloudPostgresqlBackupDetailList", "cloudPostgresqlBackupDetailList", map[string]any{"fileName": "100100"}))
 
 	svc := h.pg("KR")
 	sum, err := svc.Backups(t.Context())
@@ -139,7 +139,7 @@ func TestPGBackupsAndFiles(t *testing.T) {
 		"GET /vpostgresql/v2/getCloudPostgresqlBackupList"+pgQuery,
 		"GET /vpostgresql/v2/getCloudPostgresqlBackupDetailList"+pgQuery+"&cloudPostgresqlInstanceNo=100",
 	)
-	if len(sum) != 1 || len(files) != 1 || Str(files[0], "fileName") != "417663" {
+	if len(sum) != 1 || len(files) != 1 || Str(files[0], "fileName") != "100100" {
 		t.Fatalf("sum %v files %v", sum, files)
 	}
 }

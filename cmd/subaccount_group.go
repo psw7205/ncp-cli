@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"ncp-cli/internal/api"
+	"github.com/psw7205/ncp-cli/internal/api"
 )
 
 // 그룹 커맨드. 등록 순서는 newSubaccount 가 정한다.

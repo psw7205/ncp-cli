@@ -333,11 +333,11 @@ func TestSubAccountResolvesEachPolicy(t *testing.T) {
 }
 
 const testPolicyJSON = `{
-  "policyName": "tempo-bucket-rw",
+  "policyName": "sample-bucket-rw",
   "permissions": [{
     "effect": "Allow",
     "targets": [{"product": "NcloudStorage", "actions": ["View*", "Change*"],
-                 "resourceNrns": ["nrn:PUB:NcloudStorage:KR:1234567:Bucket/63de4ed8-4c3b-4c38-9ca5-2f604adf87d3"]}],
+                 "resourceNrns": ["nrn:PUB:NcloudStorage:KR:1234567:Bucket/00000000-0000-4000-8000-000000000001"]}],
     "condition": {"DateLessThan": {"ncp:epochTime": [1893456000123]}}
   }],
   "tags": {"env": "prod"}
@@ -355,7 +355,7 @@ func mustPolicy(t *testing.T, src string) PolicyBody {
 // 필드 순서·omitempty·condition 의 연산자→키→값 중첩이 문서의 요청 바디 그대로 나가야 한다.
 func TestSubAccountCreatePolicyBody(t *testing.T) {
 	h := newHarness(t, ok(map[string]any{
-		"policyId": testPolicyID, "policyName": "tempo-bucket-rw",
+		"policyId": testPolicyID, "policyName": "sample-bucket-rw",
 		"validationResult": map[string]any{"details": []any{}, "success": true},
 	}))
 
@@ -363,8 +363,8 @@ func TestSubAccountCreatePolicyBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.wantTails("POST /api/v1/policies")
-	h.wantBody(0, `{"policyName":"tempo-bucket-rw","permissions":[{"effect":"Allow","targets":[{"product":"NcloudStorage",`+
-		`"actions":["View*","Change*"],"resourceNrns":["nrn:PUB:NcloudStorage:KR:1234567:Bucket/63de4ed8-4c3b-4c38-9ca5-2f604adf87d3"]}],`+
+	h.wantBody(0, `{"policyName":"sample-bucket-rw","permissions":[{"effect":"Allow","targets":[{"product":"NcloudStorage",`+
+		`"actions":["View*","Change*"],"resourceNrns":["nrn:PUB:NcloudStorage:KR:1234567:Bucket/00000000-0000-4000-8000-000000000001"]}],`+
 		`"condition":{"DateLessThan":{"ncp:epochTime":[1893456000123]}}}],"tags":{"env":"prod"}}`)
 }
 
@@ -438,13 +438,13 @@ func TestSubAccountUpdatePolicyBody(t *testing.T) {
 	h := newHarness(t, ok(map[string]any{
 		"policyId": testPolicyID, "validationResult": map[string]any{"details": []any{}, "success": true},
 	}))
-	body := mustPolicy(t, `{"policyName":"tempo-bucket-rw","description":"tempo only","permissions":[{"effect":"Allow",
+	body := mustPolicy(t, `{"policyName":"sample-bucket-rw","description":"sample only","permissions":[{"effect":"Allow",
 		"targets":[{"product":"NcloudStorage","actions":["*"],"resourceNrns":["nrn:b"]}]}]}`)
 	if _, err := h.sub().UpdatePolicy(t.Context(), testPolicyID, body); err != nil {
 		t.Fatal(err)
 	}
 	h.wantTails("PUT /api/v1/policies/" + testPolicyID)
-	h.wantBody(0, `{"description":"tempo only","permissions":[{"effect":"Allow","targets":[{"product":"NcloudStorage",`+
+	h.wantBody(0, `{"description":"sample only","permissions":[{"effect":"Allow","targets":[{"product":"NcloudStorage",`+
 		`"actions":["*"],"resourceNrns":["nrn:b"]}]}]}`)
 
 	h = newHarness(t)
