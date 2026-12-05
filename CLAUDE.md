@@ -20,14 +20,11 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
 
 ## 어떤 API 가 빠져 있나
 
-`docs/api-coverage/` 가 공식 문서 대조표다. `go run ./tools/apicheck report` 로 현황을,
-`check` 로 문서 변경을 본다. 절차는 `docs/api-coverage/README.md`.
+`docs/api-coverage/` 가 구현 현황 대조표다. `go run ./tools/apicheck report` 로 네트워크 없이
+서비스별 집계를 본다. 포맷과 절차는 `docs/api-coverage/README.md`.
 
-변경 감지 기준선 `inventory.tsv` 는 **커밋하지 않는다** — 문서에서 뽑은 제목·URI 가 들어가기
-때문이다(약관 제26조⑫). 처음 받았으면 `sync -full -cache <dir>` 로 만든다.
-
-새 API 를 붙이거나 문서 변경을 반영했으면 `coverage.tsv` 의 해당 행도 함께 고친다 —
-`unclassified` 가 남아 있으면 `check` 가 실패한다.
+새 API 를 붙였거나 범위 판단을 바꿨으면 `coverage.tsv` 의 해당 행도 함께 고친다. 공식 문서의 원문
+제목·설명·자동 수집 산출물(`inventory.tsv` 등)은 커밋하지 않는다(약관 제26조⑫).
 
 ## 에이전트 스킬
 
@@ -90,9 +87,7 @@ NAVER Cloud Platform API 래퍼 · CLI · 사용법 레퍼런스. Go 1.25+, Cobr
   밖 조회를, Cloud Log Analytics 는 초 단위 시각을, Global Edge 통계는 730일 초과 기간을 에러 없이
   빈 결과로 돌려준다. 검증은 왕복 전에 한다 (`api.ValidateQuery`, `api.PickInterval`, `api.EdgeStatsWindow`)
 - `.env` 나 실제 키를 커밋 — `.gitignore` 로 막혀 있지만 `git add -f` 로 뚫지 말 것
-- 대조표(`docs/api-coverage/`)를 문서와 다르게 손으로 고치기 — `slug`/`service`/`digest` 는
-  `sync` 의 생성물이다. 문서가 틀렸다고 판단했으면 `coverage.tsv` 의 `note` 에 근거를 적는다
-- `inventory.tsv` 를 `git add -f` 로 커밋 — 공식 문서에서 뽑은 내용이라 재배포 대상이 아니다
+- 공식 문서 원문이나 `inventory.tsv` 같은 수집 산출물을 `git add -f` 로 커밋 — 재배포 대상이 아니다
 - 공식 문서의 설명 문장을 이 repo 문서에 전재 — 사실(host·URI·오타)을 서술하고 원문은 링크한다
 - 문서에 사용자별 절대경로 기재 — repo-relative로 쓴다
 
@@ -111,6 +106,6 @@ go build -o ncp .
 
 - [인증키 / 시그니처 생성](https://api.ncloud-docs.com/docs/common-ncpapi) — 원문은 `.md` 접미사
 - 전체 문서 인덱스: `https://api.ncloud-docs.com/llms.txt` (grep 으로 좁혀 쓸 것)
-- 사용 가이드(`guide.ncloud-docs.com`)는 기본 curl UA 를 403 으로 막는다 — 다른 UA 를 주면 `.md` 원문이 온다. 검색·상품 단위 수집은 글로벌 skill `ncloud-docs`
+- 사용 가이드(`guide.ncloud-docs.com`)는 공식 웹사이트에서 브라우저로 직접 확인한다
 - 인증 규약과 함정: [`docs/auth.md`](docs/auth.md)
 - 문서 확보·매핑 절차: [`docs/adding-a-service.md`](docs/adding-a-service.md)

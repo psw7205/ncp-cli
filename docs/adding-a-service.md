@@ -8,8 +8,8 @@ NCP 공식 API 문서를 `internal/api/<name>.go` + `cmd/<name>.go` 로 옮기�
 
 ## 1. 문서 확보 — `.md` 엔드포인트를 쓴다
 
-`api.ncloud-docs.com` 은 모든 문서 페이지에 **LLM용 markdown 원문**을 제공한다. slug 뒤에 `.md` 를
-붙이면 된다. 인증도 User-Agent 위장도 필요 없다.
+`api.ncloud-docs.com` 은 개별 문서 페이지에 **LLM용 markdown 원문**을 제공한다. 필요한 페이지의
+slug 뒤에 `.md` 를 붙이면 된다.
 
 ```sh
 curl -sS https://api.ncloud-docs.com/docs/networking-vpc-vpcmanagement-getvpclist.md
@@ -44,27 +44,15 @@ common-vapidatatype-     common-apidatatype-          ← 응답 스키마 (§2)
 slug 규칙은 `{category}-{service}-{group}-{action}` (소문자, 구분자 없음)이다. `{group}` 을 빠뜨린
 `networking-vpc-getvpclist` 는 404다. **추측하지 말고 llms.txt 에서 확인한다.**
 
-### 도메인별 차이 — `.md` 는 양쪽 다 있고, curl 이 닿는 곳만 다르다
+### 도메인별 차이
 
-| 도메인 | 내용 | `.md` 원문 | curl |
-|---|---|---|---|
-| `api.ncloud-docs.com` | API 레퍼런스 | ✅ `text/markdown` | ✅ |
-| `guide.ncloud-docs.com` | 사용 가이드·콘솔 절차 | ✅ WebFetch 로만 | ❌ 403 — `.md` 를 붙여도 같다 |
-
-가이드 도메인도 `.md` 원문을 갖고 있다. WAF 가 막는 것은 curl 이지 `.md` 가 없는 게 아니다.
-**도메인이 어디든 `.md` 를 붙인다.** 빠뜨리면 렌더된 SPA 를 요약하게 되어 코드 블록과 표가 훨씬 더
-뭉개진다.
-
-### 도구 사다리
-
-| 순서 | 도구 | 언제 |
+| 도메인 | 내용 | 확인 방법 |
 |---|---|---|
-| 1 | **`curl` + `.md`** | `api.ncloud-docs.com` — 항상 이걸 먼저 |
-| 2 | **WebFetch + `.md`** | `guide.ncloud-docs.com` — WAF 가 curl 을 막는 곳 |
-| 3 | agent-browser / claude-in-chrome / chrome-devtools MCP / cmux browser | 위 둘이 실패하거나, 로그인·동적 조작이 필요할 때 |
+| `api.ncloud-docs.com` | API 레퍼런스 | 개별 페이지 `.md` 원문 조회 또는 브라우저 열람 |
+| `guide.ncloud-docs.com` | 사용 가이드·콘솔 절차 | 브라우저에서 공식 웹 문서 직접 열람 (`curl` 은 403 반환) |
 
-2번은 `.md` 를 붙여도 **요약 모델을 거친다.** 마크다운 원문이 입력되므로 렌더된 페이지를 넘길 때보다
-낫지만, 코드 블록과 파라미터 표가 축자로 보존된다는 보장은 없다. curl 이 닿는 곳은 1번이 항상 낫다.
+`api.ncloud-docs.com` 의 개별 스펙 페이지는 `.md` 원문으로 확인하고, `guide.ncloud-docs.com` 의
+사용 가이드·콘솔 절차는 공식 웹 사이트에서 직접 확인한다. 대량 자동 수집은 하지 않는다.
 
 ## 2. 읽어야 할 페이지 수는 서비스마다 다르다
 
