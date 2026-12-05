@@ -1,219 +1,208 @@
 # ncp-cli
 
-NAVER Cloud Platform API를 다루기 위한 **서명 계층 · CLI · 사용법 레퍼런스**. Go + Cobra.
+**English** | [한국어](./README.ko.md)
 
-> 네이버클라우드가 만들거나 보증한 도구가 아니다. NAVER Cloud Platform, NCP, ncloud 는
-> 네이버클라우드 주식회사의 상표이며, 이 저장소는 그 API 를 호출하기 위해 이름을 서술적으로만
-> 쓴다.
+A minimal-dependency Go **signing layer, CLI, and API reference** for NAVER Cloud Platform (NCP). Built with Go 1.25+ and Cobra as its sole external dependency.
 
-NCP는 서비스가 달라도 `*.apigw.ntruss.com` 계열이면 인증 규약이 동일하다. 그 한 벌을
-`internal/api/sign.go` · `client.go`에 두고, 서비스 모듈은 host와 path만 다르게 준다.
-Object Storage 는 S3 호환 API 라 AWS SigV4 를 `internal/api/sigv4.go` 에 따로 둔다 — AWS SDK 없이
-stdlib 로, NCP 가 문서화한 오퍼레이션만 부른다.
+> This project is not affiliated with, built by, or endorsed by NAVER Cloud Corp. NAVER Cloud Platform, NCP, and ncloud are trademarks of NAVER Cloud Corp. and are used here descriptively to identify the target APIs.
 
-## 설치
+Across NCP services, every `*.apigw.ntruss.com` endpoint shares a single HMAC-SHA256 v2 authentication scheme implemented once in `internal/api/sign.go` and `internal/api/client.go`. Object Storage uses S3-compatible AWS SigV4 implemented directly on Go stdlib in `internal/api/sigv4.go`—with no AWS SDK—calling only operations documented by NCP.
+
+## Highlights
+
+- **14 NCP Services, 174+ Endpoints:** Covers `vpc`, `acg`, `server`, `pg` (Cloud DB for PostgreSQL), `secret` (Secret Manager), `edge` (Global Edge), `subaccount`, `nks` (Kubernetes Service), `billing`, `insight` (Cloud Insight), `logs` (Cloud Log Analytics), `functions` (Cloud Functions), `object` (Object Storage), and `tracer` (Cloud Activity Tracer).
+- **Commercial & Government Sites:** Switch between `public` and `gov` gateways via `NCLOUD_SITE=public|gov` with centralized site/region routing (`internal/api/site.go`).
+- **Scriptable & Safe by Default:** Structured `--json` output on stdout (warnings/errors on stderr), stdin (`-`) piping for secrets so credentials never leak into `argv` or shell history, and automatic secret redaction across both human and `--json` payloads.
+- **Audited API Coverage:** `tools/apicheck` tracks implementation coverage and upstream doc drift across 3,300+ indexed official NCP API pages (`docs/api-coverage/`).
+- **Bundled Agent Skill:** Ships `skills/ncp-cli/SKILL.md` so AI coding agents (Claude Code, Codex CLI, OpenCode) use `ncp` directly for NCP workflows.
+
+## Installation
 
 ```sh
-go build -o ncp .          # 현재 디렉토리에 바이너리
-go install .               # $GOBIN 에 설치
+go build -o ncp .          # build binary in the current directory
+go install .               # install into $GOBIN
 ```
 
-Go 1.25+. 외부 의존성은 Cobra 하나다.
+Requires Go 1.25+. The only external dependency is [`github.com/spf13/cobra`](https://github.com/spf13/cobra).
 
-## 에이전트 스킬
+## Agent Skill
 
-`skills/ncp-cli/` 는 에이전트(Claude Code·Codex 등)가 NCP 작업에서 aws CLI 대신 `ncp` 를 먼저 쓰게 하는
-스킬이다. 레포 루트에서 전역 설치한다. 설치본은 복사본이라 스킬을 고치면 다시 실행한다.
+`skills/ncp-cli/` teaches coding agents (Claude Code, Codex CLI, etc.) to use `ncp` instead of guessing AWS CLI commands on NCP tasks.
 
 ```sh
+npx skills add psw7205/ncp-cli -g --all
+# Or from a local clone (re-run after editing the skill):
 npx skills add . -g --all
 ```
 
-## 셋업
+## Quick Start
 
 ```sh
-cp .env.example .env       # NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY 입력
-./ncp                      # 서비스·커맨드 목록
-./ncp vpc list             # 자격증명·서명·네트워크 도달성 확인
+cp .env.example .env       # set NCLOUD_ACCESS_KEY / NCLOUD_SECRET_KEY
+./ncp                      # list services and commands
+./ncp vpc list             # smoke-test credentials, signing, and connectivity
 ```
 
-## 설정
+## Configuration
 
-조회 순서는 다음과 같고, 빈 문자열은 **미설정**으로 취급한다.
+Settings are resolved in the following order (empty strings are treated as **unset**):
 
 ```text
-셸 환경변수  →  $NCP_ENV_FILE  →  ./.env  →  ~/.config/ncp/env  →  기본값
+Shell env  →  $NCP_ENV_FILE  →  ./.env  →  ~/.config/ncp/env  →  Defaults
 ```
 
-파일은 **처음 찾은 하나만** 읽는다. `$NCP_ENV_FILE` 을 지정했는데 파일이 없으면 오설정으로 보고
-에러를 내지만, 자동 탐색 위치는 없어도 조용히 넘어간다 — CI에서는 환경변수만으로 동작한다.
-설치형으로 쓰려면 `.env.example` 을 `~/.config/ncp/env` 로 복사한다.
+Only the **first existing file** is loaded. Setting `$NCP_ENV_FILE` to a nonexistent path fails fast as a misconfiguration, whereas missing default paths are ignored silently so CI works with environment variables alone. For a global installation, copy `.env.example` to `~/.config/ncp/env`.
 
-| 변수 | 필수 | 기본 | 쓰는 곳 |
+| Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `NCLOUD_ACCESS_KEY` | O | – | 모든 요청 서명 |
-| `NCLOUD_SECRET_KEY` | O | – | 모든 요청 서명 |
-| `NCLOUD_SITE` | | `public` | 키를 발급한 사이트(`public`·`gov`). 모든 서비스의 host·리전 표 — [`docs/auth.md`](docs/auth.md) §사이트 |
-| `NCP_REGION` | | `KR` | `vpc list` 기본 regionCode, `nks`·`logs` base path, `functions`·`object` host. 리전은 민간 `KR`·`SGN`·`JPN`·`USWN`·`DEN`, 공공 `KR`·`KRS` 이고 서비스마다 지원 범위가 다르다 |
-| `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` (민간) | `secret` host + base path. 공공에는 Secret Manager 가 없어 값을 줘도 요청 전에 거부한다 |
-| `GLOBAL_EDGE_SECRET_KEY` | `edge sign` 만 | – | 서명 URL 토큰 HMAC 키 |
-| `NCP_ENV_FILE` | | – | 설정 파일 경로 명시 지정 |
+| `NCLOUD_ACCESS_KEY` | Yes | – | Signs every API request |
+| `NCLOUD_SECRET_KEY` | Yes | – | Signs every API request |
+| `NCLOUD_SITE` | | `public` | Site that issued the key (`public` or `gov`). Per-service host & region table in [`docs/auth.md`](docs/auth.md) |
+| `NCP_REGION` | | `KR` | Default `regionCode` for `vpc list`, base path for `nks`/`logs`, host for `functions`/`object`. Commercial: `KR`/`SGN`/`JPN`/`USWN`/`DEN`; Gov: `KR`/`KRS` (availability varies by service) |
+| `NCP_SECRETMANAGER_ENDPOINT` | | `https://ocapi-kr.ncloud.com/secretmanager` (`public`) | Host + base path for `secret`. Rejected pre-flight on `gov` where Secret Manager is unavailable |
+| `GLOBAL_EDGE_SECRET_KEY` | `edge sign` only | – | HMAC key for Global Edge signed URL tokens |
+| `NCP_ENV_FILE` | | – | Explicit path to an env file |
 
-자격증명은 **커맨드를 실제로 실행할 때만** 요구한다. 키 없이도 `ncp`, `ncp --help`,
-`ncp <service>` 의 usage는 뜬다.
+Credentials are validated lazily—running `ncp`, `ncp --help`, or `ncp <service>` prints usage without requiring keys.
 
-## 인증
+## Authentication & Signing
 
-`*.apigw.ntruss.com` 계열은 정적 키 두 개로 요청마다 서명한다. 로그인 API·refresh token·토큰
-저장이 없다.
+`*.apigw.ntruss.com` services authenticate every request with static IAM keys (no login endpoint, refresh flow, or local token cache):
 
 ```text
 HmacSHA256("{METHOD} {path+query}\n{timestamp}\n{accessKey}") → base64
-헤더  x-ncp-apigw-timestamp / x-ncp-iam-access-key / x-ncp-apigw-signature-v2
+Headers: x-ncp-apigw-timestamp / x-ncp-iam-access-key / x-ncp-apigw-signature-v2
 ```
 
-Object Storage 는 같은 키로 AWS SigV4 서명을 한다(`Authorization: AWS4-HMAC-SHA256 …`). NCP 문서에
-없는 S3 요청 형태(체크섬 헤더, chunked 본문 등)를 보내지 않는 이유는 [`docs/auth.md`](docs/auth.md) §S3.
+Object Storage signs requests with AWS SigV4 (`Authorization: AWS4-HMAC-SHA256 …`) using the same keys. See [`docs/auth.md`](docs/auth.md) for signing rules, response envelopes, pagination differences, and S3 compatibility constraints.
 
-규약과 함정은 [`docs/auth.md`](docs/auth.md) — 새 서비스를 붙이기 전에 읽을 것.
+## Scripting & `--json` Output
 
-## 프로그램에서 쓰기
-
-사람이 읽는 표 대신 언랩된 응답을 그대로 받으려면 `--json` 을 준다. 결과는 stdout, 경고와 에러는
-stderr, 실패는 exit 1이므로 파이프와 exit code만으로 성공을 판정할 수 있다.
+Pass `--json` to receive unwrapped JSON on stdout while warnings and errors go to stderr (exit code `1` on failure):
 
 ```sh
 ./ncp --json vpc list | jq '.[].subnetList[].subnetNo'
-printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # 값이 argv에 남지 않는다
+printf '%s' '{"PASSWORD":"..."}' | ./ncp secret set mysecret -   # keeps secret out of argv/ps
 ```
 
-값 인자에 `-` 를 주면 stdin에서 읽고 끝 개행 하나를 벗긴다. 시크릿을 argv로 넘기면 셸 히스토리와
-같은 호스트의 `ps` 출력에 남으므로 이 경로를 쓴다.
+Passing `-` as a value argument reads from stdin (stripping a single trailing newline) so secrets never appear in shell history or `ps` output.
 
-`--json` 페이로드는 조회 계열은 언랩된 응답 그대로, 변이 계열은 식별 필드만 담은 객체다. 사람용
-출력이 감추는 값(엣지의 `tokenKey`, 시크릿의 암호화된 값, 서브 계정의 자동 생성 비밀번호,
-로그 수집 에이전트의 `configKey`, 시크릿 교체 작업의 `jobToken`, Cloud Functions 의 기본 파라미터 값·
-액션 코드·GitHub 액세스 토큰)은 `--json` 에도 실리지 않는다.
+For security, fields redacted in human output—Global Edge `tokenKey`, encrypted Secret Manager values, Sub Account auto-generated passwords, Log Analytics agent `configKey`, rotation `jobToken`, and Cloud Functions default parameter values, action source code, and GitHub access tokens—are also stripped from `--json` payloads.
 
-## 커맨드 예시
+## Supported Services & Examples
 
 ```sh
-./ncp vpc list                                  # VPC + subnet
-./ncp vpc routes                                # 라우트 테이블별 subnet·라우트
-./ncp vpc route-get main-private-table          # 라우트 테이블 하나 (이름 또는 routeTableNo)
-./ncp vpc nacl-get 12345                        # NACL 규칙·적용 subnet (subnet-get·nat-get 등도 같은 꼴)
-./ncp acg get web-acg                           # ACG inbound/outbound 규칙
-./ncp server list                               # 서버(NKS 워커 포함)·IP·반납 보호
-./ncp server get app-w                          # 서버 상세와 NIC (이름 또는 serverInstanceNo)
-./ncp server stop app-w app-x                   # 여러 대를 한 요청으로 — 상태 전이는 비동기
-./ncp server protect app-w off                  # 반납 보호 해제 (on|off 외의 값은 거부)
-./ncp pg get prod-pg                            # PostgreSQL 서버별 역할·존·스토리지·백업 설정
-./ncp pg logs prod-pg                           # DB 서버 로그 파일 (서버를 생략하면 Primary)
-printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-   # 비밀번호는 stdin 으로만
-./ncp pg user-set prod-pg app_rw replication=off  # 준 항목만 바꾼다
-./ncp secret list                               # 시크릿 목록 (값 미노출)
-./ncp secret value db-cred password             # ACTIVE 값에서 키 하나만
-./ncp secret logs db-cred 30d                   # 이용 로그 (기간은 ISO 8601 또는 24h·7d)
-./ncp secret rotation-on db-cred 30 rotator     # 자동 교체 — 연결된 트리거가 없으면 트리거 필수 (ncp secret triggers)
-./ncp edge purge cdn '/static/*.png'            # 유형을 대상 형식에서 판별
-./ncp edge sign cdn '/img/*' 600                # 서명 URL 토큰
-./ncp edge stats cdn 7d                         # 요청·트래픽·오프로드 (기간은 ISO 8601 또는 24h·7d)
-./ncp edge cert 69                              # 인증서 SAN·일련 번호·연결된 엣지 (slotId 는 ncp edge certs)
-./ncp subaccount policies NCP_VPC               # 관리형 정책이 수백 개라 이름 검색
-./ncp subaccount policy-validate policy.json    # 생성 전 확인 — 유효하지 않으면 exit 1
-./ncp subaccount policy-create policy.json      # 본문은 createpolicy 요청 바디 JSON ('-' 는 stdin)
-./ncp subaccount group-get devs                 # 그룹의 소속 서브 계정·정책 (이름 또는 groupId)
-./ncp subaccount group-member-add devs bot-a    # 그룹 기준으로 서브 계정 여러 개를 한 요청에
-./ncp subaccount last-access deploy-bot         # 마지막 로그인·Access Key 사용 시각과 미사용 일수
-./ncp nks kubeconfig prod > kubeconfig.yaml     # 원문은 stdout, 경고는 stderr
-./ncp nks images KVM                            # value 를 '|' 뒤까지 그대로 nks specs 에 넘긴다
-./ncp nks scale prod pool-1 2..5                # 노드풀 오토스케일 범위 (숫자 하나면 오토스케일을 끄고 고정)
-./ncp billing products 202608 202609            # 서비스별 청구 비용 (최대 3개월)
+./ncp vpc list                                  # VPCs and subnets
+./ncp vpc routes                                # route tables with subnets and routes
+./ncp vpc route-get main-private-table          # single route table by name or routeTableNo
+./ncp vpc nacl-get 12345                        # NACL rules & subnets (same pattern for subnet-get, nat-get)
+./ncp acg get web-acg                           # ACG inbound/outbound rules
+./ncp server list                               # VPC servers (including NKS workers), IPs, return protection
+./ncp server get app-w                          # server details and NICs (name or serverInstanceNo)
+./ncp server stop app-w app-x                   # stop multiple servers in one request
+./ncp server protect app-w off                  # toggle return protection (on|off)
+./ncp pg get prod-pg                            # PostgreSQL roles, zones, storage, backup settings
+./ncp pg logs prod-pg                           # DB server log files (defaults to Primary)
+printf '%s' "$PW" | ./ncp pg user-add prod-pg app_rw cidr=10.0.0.0/16 password=-
+./ncp pg user-set prod-pg app_rw replication=off
+./ncp secret list                               # list secrets without exposing values
+./ncp secret value db-cred password             # fetch a single key from the ACTIVE secret value
+./ncp secret logs db-cred 30d                   # access logs (ISO 8601 or relative 24h/7d/30d)
+./ncp secret rotation-on db-cred 30 rotator     # enable automatic rotation with trigger
+./ncp edge purge cdn '/static/*.png'            # purge type inferred from target pattern
+./ncp edge sign cdn '/img/*' 600                # issue signed URL token
+./ncp edge stats cdn 7d                         # requests, traffic, and offload stats
+./ncp edge cert 69                              # certificate SAN, serial, and linked edges
+./ncp subaccount policies NCP_VPC               # search managed policies by name
+./ncp subaccount policy-validate policy.json    # pre-flight policy validation (exit 1 if invalid)
+./ncp subaccount policy-create policy.json      # create custom policy ('-' reads from stdin)
+./ncp subaccount group-get devs                 # group members and policies
+./ncp subaccount group-member-add devs bot-a    # add sub-accounts to a group
+./ncp subaccount last-access deploy-bot         # last login/key usage and idle days
+./ncp nks kubeconfig prod > kubeconfig.yaml     # raw kubeconfig to stdout, warnings to stderr
+./ncp nks images KVM                            # list node images for nks specs
+./ncp nks scale prod pool-1 2..5                # autoscale range (single number fixes node count)
+./ncp billing products 202608 202609            # per-service billing cost (up to 3 months)
 ./ncp insight query 'server(vpc)' avg_cpu_used_rto instanceNo=12345678 from=6h
-./ncp insight rules                             # Event Rule — system 상품 전체 (상품을 주면 그 상품만, 상세는 insight rule)
-./ncp insight event 9f3c2a7e 1234567890         # 이벤트 상세 (eventId ruleId) — 두 id 는 insight events 출력에 있다
-./ncp insight maintenance                       # 지금부터 30일 안에 끝나는 유지 보수 일정
+./ncp insight rules                             # list Event Rules across system products
+./ncp insight event 9f3c2a7e 1234567890         # event details (eventId ruleId)
+./ncp insight maintenance                       # upcoming maintenance windows (next 30 days)
 ./ncp logs search q=error type=cdb_postgresql limit=50
-./ncp logs servers nks                          # 로그 수집 대상과 수집 설정 상태 (server|baremetal|nks)
-./ncp logs capacity                             # 요금제·보관 기간·저장 용량 사용량
-./ncp functions actions                         # 모든 패키지의 액션 (기본 파라미터는 키 이름만)
-./ncp functions activations my-pkg/handler      # 최근 실행 이력 50건 (패키지 없는 액션은 이름만)
-echo '{"name":"x"}' | ./ncp functions invoke handler -   # 25초 안에 안 끝나면 activationId 만 온다
-./ncp object ls my-bucket logs/2026/            # prefix 아래 한 단계 — 잘리면 끝 줄에 다음 페이지 명령
-./ncp object get my-bucket logs/a.txt .         # 디렉터리를 주면 키의 파일 이름으로 받는다 ('-' 는 stdout)
-tar czf - dist | ./ncp object put my-bucket dist.tgz -   # stdin 업로드 (같은 키는 덮어쓴다)
-./ncp tracer list from=7d                       # 작업 내역 최신순 100건 — 더 있으면 끝 줄에 다음 페이지 명령 (보관 90일)
+./ncp logs servers nks                          # log collection targets and status (server|baremetal|nks)
+./ncp logs capacity                             # plan, retention period, and storage usage
+./ncp functions actions                         # list actions across all packages (parameter keys only)
+./ncp functions activations my-pkg/handler      # last 50 activations
+echo '{"name":"x"}' | ./ncp functions invoke handler -
+./ncp object ls my-bucket logs/2026/            # single-level listing with next-page marker hint
+./ncp object get my-bucket logs/a.txt .         # download to directory or '-' for stdout
+tar czf - dist | ./ncp object put my-bucket dist.tgz -
+./ncp tracer list from=7d                       # recent 100 Cloud Activity Tracer records (90-day retention)
 ```
 
-전체 목록은 `./ncp`.
+Run `./ncp` with no arguments to see the complete command tree.
 
-## 구조
+## Architecture
 
-| 경로 | 역할 |
+| Path | Role |
 |---|---|
-| `main.go` | 신호 처리, `ncp: <msg>` / exit 1 |
-| `cmd/root.go` | Cobra wiring, usage 트리, 라우팅·flag 에러 |
-| `cmd/<service>.go` | 커맨드 정의, 인자 검증, 사람용 렌더링 |
-| `internal/api/client.go` | HTTP 요청. **서비스가 늘어도 여기는 안 늘어난다** |
-| `internal/api/sign.go` | signature v2 서명 + `encodeURIComponent` |
-| `internal/api/sigv4.go` | Object Storage 용 AWS SigV4 서명 + `uriEncode` |
-| `internal/api/objectstorage.go` | Object Storage 요청·XML 변환·에러 번역 (`client.go` 를 거치지 않는다) |
-| `internal/api/errors.go` | apigw 공통 error 봉투와 HTTP 실패 문장 |
-| `internal/api/resolve.go` | 이름→ID 해석의 0개·다중 판정 |
-| `internal/api/<service>.go` | 서비스별 host·path·봉투 언랩 |
-| `internal/config` | 설정 조회 순서와 `.env` 파싱 |
-| `internal/output` | 사람용 출력과 `--json` 의 유일한 분기점 |
-| `docs/auth.md` | 인증 규약과 함정 |
-| `docs/adding-a-service.md` | 공식 문서 → 서비스 모듈 변환 레시피 |
-| `docs/api-coverage/` | 공식 API 문서 대조표와 갱신 워크플로우 |
-| `tools/apicheck/` | 대조표 수집·대조 도구 (CLI 바이너리와 별개) |
-| `skills/ncp-cli/` | 에이전트용 전역 스킬 — NCP 작업에서 `ncp` 를 먼저 쓰게 한다 |
+| `main.go` | Signal handling, `ncp: <msg>` formatting, exit code `1` |
+| `cmd/root.go` | Cobra wiring, usage tree, routing and flag error handling |
+| `cmd/<service>.go` | Command definitions, argument validation, human-readable rendering |
+| `internal/api/client.go` | Core HTTP client (**unchanged as new services are added**) |
+| `internal/api/sign.go` | NCP API Gateway signature v2 + `encodeURIComponent` |
+| `internal/api/sigv4.go` | AWS SigV4 signing + `uriEncode` for Object Storage |
+| `internal/api/objectstorage.go` | Object Storage requests, XML parsing, and error mapping |
+| `internal/api/site.go` | Commercial (`public`) and government (`gov`) host/region/service registry |
+| `internal/api/errors.go` | Common apigw error envelope and HTTP failure formatting |
+| `internal/api/resolve.go` | Name-to-ID resolution with zero/ambiguous-match guards |
+| `internal/api/<service>.go` | Service-specific paths, response unwrapping, and API methods |
+| `internal/config` | Env precedence and `.env` parser |
+| `internal/output` | Single branch point between human rendering and `--json` |
+| `docs/auth.md` | Signing rules, response envelopes, and NCP API pitfalls |
+| `docs/adding-a-service.md` | End-to-end recipe from official docs to verified service module |
+| `docs/api-coverage/` | Official API documentation coverage matrix and workflow |
+| `tools/apicheck/` | Standalone coverage reporting and upstream doc-drift detector |
+| `skills/ncp-cli/` | Bundled Agent Skill for AI coding agents |
 
-## 어떤 API 가 빠져 있나
+## API Coverage Audit
 
-공식 문서 3,200여 페이지를 전수 조사해 구현 현황을 대조표로 들고 있다. 현황과 다음에 붙일
-수 있는 API 는 여기서 본다.
+Coverage is tracked systematically against 3,300+ official NCP API documentation pages:
 
 ```sh
-go run ./tools/apicheck report   # 네트워크 없이 집계
-go run ./tools/apicheck check    # 문서가 바뀌었는지 확인 (변경 있으면 exit 1)
+go run ./tools/apicheck report   # offline coverage summary
+go run ./tools/apicheck check    # detect upstream doc changes (exit 1 on drift)
 ```
 
-변경 감지 기준선(`docs/api-coverage/inventory.tsv`)은 커밋하지 않는다. 처음 받았으면
-`go run ./tools/apicheck sync -full -cache /tmp/ncp-md` 로 한 번 만든다 — 이유는 아래 문서에 있다.
+The local baseline (`docs/api-coverage/inventory.tsv`) is intentionally gitignored; generate it once with `go run ./tools/apicheck sync -full -cache /tmp/ncp-md`. See [`docs/api-coverage/README.md`](docs/api-coverage/README.md) for details.
 
-절차와 파일 포맷은 **[`docs/api-coverage/README.md`](docs/api-coverage/README.md)**.
+## Adding a Service
 
-## 서비스 추가
-
-전체 절차는 **[`docs/adding-a-service.md`](docs/adding-a-service.md)** — 공식 문서를 `.md`
-엔드포인트로 확보하는 법부터 실호출 검증까지. 코드 쪽만 보면 두 파일이다.
+Follow [`docs/adding-a-service.md`](docs/adding-a-service.md) for the complete workflow (fetching official `.md` specs, mapping endpoints, and live verification). On the Go side, every service is two files:
 
 ```text
-internal/api/<name>.go   host + 봉투 언랩 + 메서드
-cmd/<name>.go            커맨드 정의 + 사람용 렌더링,  cmd/root.go 의 AddCommand 에 등록
+internal/api/<name>.go   paths, envelope unwrapping, and typed API methods
+cmd/<name>.go            commands, argument checks, rendering, registered in cmd/root.go
 ```
 
-서명과 타임아웃은 `api.Client` 가 갖고 있고, 응답 봉투의 에러 검사는 서비스 모듈의 몫이다 —
-봉투가 서비스 계열마다 다르다. 서비스 모듈에서 HMAC을 다시 짜지 말 것.
+Signing and timeouts live in `api.Client`; never re-implement HMAC inside a service module. Emit all command output through `output.Emit(w, jsonMode, data, render)` so human and `--json` modes never drift.
 
-stdout은 `output.Emit(w, jsonMode, data, render)` 한 번으로 낸다. 사람용 출력과 `--json` 이 갈리는
-자리가 여기뿐이라야 한쪽만 고쳐지는 드리프트가 생기지 않는다.
-
-## 개발
+## Development & Testing
 
 ```sh
 go build ./...
 go vet ./...
 go test ./...
-gofmt -l .        # 출력이 비어야 한다
+gofmt -l .        # must produce no output
 ```
 
-테스트는 네트워크에 의존하지 않는다. `internal/api` 는 `httptest.Server` 가 요청을 기록하며
-서명을 재계산해 요청 URL과 대조하고, `cmd` 는 root 커맨드를 버퍼에 붙여 실행한다.
+All unit tests run completely offline: `internal/api` verifies signed requests against `httptest.Server` and golden signature vectors, while `cmd` executes the root Cobra command against captured buffers.
 
 ```sh
-./ncp --help            # usage 트리
-./ncp vpc list          # 자격증명·서명·도달성 실호출
-./ncp --json vpc list   # 페이로드가 유효한 JSON 인지
+./ncp --help            # usage tree
+./ncp vpc list          # live smoke test (credentials, signing, connectivity)
+./ncp --json vpc list   # verify JSON output
 ```
+
+## License
+
+[MIT](./LICENSE)
