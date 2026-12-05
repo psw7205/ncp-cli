@@ -6,7 +6,9 @@ NAVER Cloud Platform API를 다루기 위한 **서명 계층 · CLI · 사용법
 
 > 네이버클라우드가 만들거나 보증한 도구가 아니다. NAVER Cloud Platform, NCP, ncloud 는
 > 네이버클라우드 주식회사의 상표이며, 이 저장소는 그 API 를 호출하기 위해 이름을 서술적으로만
-> 쓴다.
+> 쓴다. AWS, Amazon S3, Akamai 를 포함한 그 밖의 제품명·상표는 각 소유자의 자산이다.
+> 이 소프트웨어는 있는 그대로(as-is) 제공되며, 특히 리소스 변경·삭제 커맨드 실행에 따른 책임은
+> 사용자에게 있다.
 
 NCP는 서비스가 달라도 `*.apigw.ntruss.com` 계열이면 인증 규약이 동일하다. 그 한 벌을
 `internal/api/sign.go` · `client.go`에 두고, 서비스 모듈은 host와 path만 다르게 준다.
@@ -16,8 +18,9 @@ stdlib 로, NCP 가 문서화한 오퍼레이션만 부른다.
 ## 설치
 
 ```sh
-go build -o ncp .          # 현재 디렉토리에 바이너리
-go install .               # $GOBIN 에 설치
+go install github.com/psw7205/ncp-cli@latest   # $GOBIN 에 설치 (바이너리명: ncp-cli)
+# 또는 로컬 클론에서 `ncp` 이름으로 빌드:
+go build -o ncp .
 ```
 
 Go 1.25+. 외부 의존성은 Cobra 하나다.
@@ -170,23 +173,18 @@ tar czf - dist | ./ncp object put my-bucket dist.tgz -   # stdin 업로드 (같�
 | `docs/auth.md` | 인증 규약과 함정 |
 | `docs/adding-a-service.md` | 공식 문서 → 서비스 모듈 변환 레시피 |
 | `docs/api-coverage/` | 공식 API 문서 대조표와 갱신 워크플로우 |
-| `tools/apicheck/` | 대조표 수집·대조 도구 (CLI 바이너리와 별개) |
+| `tools/apicheck/` | 오프라인 커버리지 집계 도구 (CLI 바이너리와 별개) |
 | `skills/ncp-cli/` | 에이전트용 전역 스킬 — NCP 작업에서 `ncp` 를 먼저 쓰게 한다 |
 
 ## 어떤 API 가 빠져 있나
 
-공식 문서 3,200여 페이지를 전수 조사해 구현 현황을 대조표로 들고 있다. 현황과 다음에 붙일
-수 있는 API 는 여기서 본다.
+추적 대상 서비스의 엔드포인트별 구현 현황을 `docs/api-coverage/` 에 대조표로 들고 있다.
 
 ```sh
-go run ./tools/apicheck report   # 네트워크 없이 집계
-go run ./tools/apicheck check    # 문서가 바뀌었는지 확인 (변경 있으면 exit 1)
+go run ./tools/apicheck report   # 네트워크 없이 서비스별 집계
 ```
 
-변경 감지 기준선(`docs/api-coverage/inventory.tsv`)은 커밋하지 않는다. 처음 받았으면
-`go run ./tools/apicheck sync -full -cache /tmp/ncp-md` 로 한 번 만든다 — 이유는 아래 문서에 있다.
-
-절차와 파일 포맷은 **[`docs/api-coverage/README.md`](docs/api-coverage/README.md)**.
+분류 기준과 갱신 절차는 **[`docs/api-coverage/README.md`](docs/api-coverage/README.md)**.
 
 ## 서비스 추가
 
@@ -224,4 +222,4 @@ gofmt -l .        # 출력이 비어야 한다
 
 ## 라이선스
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) — 서드파티 의존성 라이선스 고지는 [`THIRD_PARTY_LICENSES`](./THIRD_PARTY_LICENSES)를 본다.

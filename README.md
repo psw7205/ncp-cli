@@ -4,7 +4,7 @@
 
 A minimal-dependency Go **signing layer, CLI, and API reference** for NAVER Cloud Platform (NCP). Built with Go 1.25+ and Cobra as its sole external dependency.
 
-> This project is not affiliated with, built by, or endorsed by NAVER Cloud Corp. NAVER Cloud Platform, NCP, and ncloud are trademarks of NAVER Cloud Corp. and are used here descriptively to identify the target APIs.
+> This project is not affiliated with, built by, or endorsed by NAVER Cloud Corp. NAVER Cloud Platform, NCP, and ncloud are trademarks of NAVER Cloud Corp. and are used here descriptively to identify the target APIs. All other product names and trademarks (including AWS, Amazon S3, and Akamai) are the property of their respective owners. This software is provided as-is; use at your own risk, especially for mutating or destructive operations.
 
 Across NCP services, every `*.apigw.ntruss.com` endpoint shares a single HMAC-SHA256 v2 authentication scheme implemented once in `internal/api/sign.go` and `internal/api/client.go`. Object Storage uses S3-compatible AWS SigV4 implemented directly on Go stdlib in `internal/api/sigv4.go`—with no AWS SDK—calling only operations documented by NCP.
 
@@ -13,14 +13,15 @@ Across NCP services, every `*.apigw.ntruss.com` endpoint shares a single HMAC-SH
 - **14 NCP Services, 174+ Endpoints:** Covers `vpc`, `acg`, `server`, `pg` (Cloud DB for PostgreSQL), `secret` (Secret Manager), `edge` (Global Edge), `subaccount`, `nks` (Kubernetes Service), `billing`, `insight` (Cloud Insight), `logs` (Cloud Log Analytics), `functions` (Cloud Functions), `object` (Object Storage), and `tracer` (Cloud Activity Tracer).
 - **Commercial & Government Sites:** Switch between `public` and `gov` gateways via `NCLOUD_SITE=public|gov` with centralized site/region routing (`internal/api/site.go`).
 - **Scriptable & Safe by Default:** Structured `--json` output on stdout (warnings/errors on stderr), stdin (`-`) piping for secrets so credentials never leak into `argv` or shell history, and automatic secret redaction across both human and `--json` payloads.
-- **Audited API Coverage:** `tools/apicheck` tracks implementation coverage and upstream doc drift across 3,300+ indexed official NCP API pages (`docs/api-coverage/`).
+- **Audited API Coverage:** `docs/api-coverage/` tracks implementation status across tracked NCP services, with an offline summary tool (`tools/apicheck`).
 - **Bundled Agent Skill:** Ships `skills/ncp-cli/SKILL.md` so AI coding agents (Claude Code, Codex CLI, OpenCode) use `ncp` directly for NCP workflows.
 
 ## Installation
 
 ```sh
-go build -o ncp .          # build binary in the current directory
-go install .               # install into $GOBIN
+go install github.com/psw7205/ncp-cli@latest   # install into $GOBIN (binary: ncp-cli)
+# Or build from a local clone as `ncp`:
+go build -o ncp .
 ```
 
 Requires Go 1.25+. The only external dependency is [`github.com/spf13/cobra`](https://github.com/spf13/cobra).
@@ -161,19 +162,18 @@ Run `./ncp` with no arguments to see the complete command tree.
 | `docs/auth.md` | Signing rules, response envelopes, and NCP API pitfalls |
 | `docs/adding-a-service.md` | End-to-end recipe from official docs to verified service module |
 | `docs/api-coverage/` | Official API documentation coverage matrix and workflow |
-| `tools/apicheck/` | Standalone coverage reporting and upstream doc-drift detector |
+| `tools/apicheck/` | Standalone offline coverage report tool |
 | `skills/ncp-cli/` | Bundled Agent Skill for AI coding agents |
 
-## API Coverage Audit
+## API Coverage
 
-Coverage is tracked systematically against 3,300+ official NCP API documentation pages:
+Implementation status for tracked services is maintained in `docs/api-coverage/`:
 
 ```sh
 go run ./tools/apicheck report   # offline coverage summary
-go run ./tools/apicheck check    # detect upstream doc changes (exit 1 on drift)
 ```
 
-The local baseline (`docs/api-coverage/inventory.tsv`) is intentionally gitignored; generate it once with `go run ./tools/apicheck sync -full -cache /tmp/ncp-md`. See [`docs/api-coverage/README.md`](docs/api-coverage/README.md) for details.
+See [`docs/api-coverage/README.md`](docs/api-coverage/README.md) for status definitions and update conventions.
 
 ## Adding a Service
 
@@ -205,4 +205,4 @@ All unit tests run completely offline: `internal/api` verifies signed requests a
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) — see [`THIRD_PARTY_LICENSES`](./THIRD_PARTY_LICENSES) for third-party dependency notices.

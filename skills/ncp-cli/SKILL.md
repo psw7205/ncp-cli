@@ -9,22 +9,22 @@ description: >
   "NCP 리소스 확인해", "ncloud 서버 목록", "ACG 규칙 봐줘", "NKS 클러스터 상태", "Object Storage 버킷 확인", "버킷에 파일 올려", "Cloud Functions 실행 이력",
   "시크릿 값 확인", "엣지 퍼지", "NCP 비용", "서브 계정 권한", "누가 지웠는지 작업 내역", "ncp-cli", "check NCP resources",
   "naver cloud bucket", "ncloud cli" 등에서 트리거. NCP 작업 중 aws CLI·curl 서명 호출을 쓰려 할 때도
-  트리거. 공식 문서 읽기는 ncloud-docs 스킬이 맡는다.
+  트리거.
 ---
 
 # ncp-cli
 
-NCP 작업은 `ncp` 를 먼저 쓴다. 사용자가 "aws 말고 ncp-cli나 ncloud 를 써" 라고 지시한 규칙이다 —
-Object Storage 는 S3 부분 호환이라 aws CLI 가 미지원 호출을 보내 "지원 안 함·인증 오류" 로
-헛돌았다(사용자 보고). `ncp` 는 NCP 문서에 있는 요청만 보내고, 오류에 확인 지점을 붙인다.
+NCP 작업은 `ncp` 를 먼저 쓴다. Object Storage 는 S3 부분 호환이라 aws CLI 가 NCP 문서에 없는
+요청을 보내 미지원·인증 오류로 실패하는 경우가 많다. `ncp` 는 NCP 문서에 있는 요청만 보내고,
+오류에 확인 지점을 붙인다.
 
 ## 절차
 
 1. **커맨드를 찾는다.** `ncp` (인자 없이)가 전체 usage 트리다. 이 스킬에 목록을 옮겨 두지 않는다 —
    usage 가 항상 최신이다. 기계 처리는 `ncp --json ...` 로 받는다(결과 stdout, 안내·에러 stderr, 실패 exit 1).
 2. **바이너리가 최신인지 본다.** usage 에 필요한 서비스가 없으면 설치본이 오래된 것일 수 있다.
-   레포(`~/.agents/.skill-lock.json` 의 `skills["ncp-cli"].source`)에서 `git pull` 후
-   `go build -o ~/.local/bin/ncp .` 로 다시 설치하고 확인한다. Go 는 mise 가 관리하므로 로그인 셸에서 빌드한다.
+   `ncp-cli` 레포에서 `git pull` 후 `go build -o ~/.local/bin/ncp .`(또는 `PATH` 상의 설치 경로)로
+   다시 빌드하거나, `go install github.com/psw7205/ncp-cli@latest` 로 갱신하고 확인한다.
 3. **계정과 리전을 고른다.** 계정마다 env 파일이 따로 있다 — `ls ~/.config/ncp/` 로 이름만 보고,
    `NCP_ENV_FILE=~/.config/ncp/<name>.env ncp ...` 로 고른다. 파일 내용은 키라서 읽거나 출력하지 않는다.
    공공(gov) 계정은 env 파일에 `NCLOUD_SITE=gov` 가 있어야 모든 커맨드가 공공 host 로 간다(없으면 `public`).
